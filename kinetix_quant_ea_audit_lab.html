@@ -1,0 +1,3352 @@
+<!DOCTYPE html>
+<html lang="zh-HK" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kinetix Quant EA Audit Lab — MT4/MT5 IS &amp; OOS Backtest Analyzer</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Fonts: Inter + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            quant: {
+              bg: '#0b1120',
+              panel: '#111827',
+              card: '#131c31',
+              border: '#1f2937',
+              borderLight: '#334155',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #0b1120;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    .num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .drop-active {
+      border-color: #22d3ee !important;
+      background-color: rgba(34, 211, 238, 0.08) !important;
+    }
+    /* Custom subtle scrollbars for dense quant tables */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0b1120; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    .tab-btn-active {
+      background-color: #164e63;
+      color: #ecfeff;
+      border-color: #22d3ee;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Toast Notification Container (Replaces alert/confirm) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800 bg-[#0b1120]/95 backdrop-blur">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+          <svg class="w-5 h-5 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8M17 7h4v4" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            Kinetix Quant EA Audit Lab
+            <span class="hidden sm:inline-block text-[11px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">MT4 / MT5 Client-Side</span>
+          </h1>
+          <p class="text-xs text-slate-400">100% 本地瀏覽器運算 · 支援 UTF-16LE / UTF-8 報告 · IS &amp; OOS 雙槽位審計</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-load-demo" type="button" class="px-3 py-2 text-xs font-medium rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-200 border border-indigo-500/40 transition cursor-pointer">
+          載入示範數據 (Kinetix v1.02 18M)
+        </button>
+        <button id="btn-save-lib" type="button" class="px-3 py-2 text-xs font-medium rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" disabled>
+          儲存至 EA 歷史紀錄庫
+        </button>
+        <button id="btn-export-md" type="button" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" disabled>
+          匯出 Markdown 報告
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- Dual Dropzone Upload Bar + Global Controls -->
+    <section class="bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-4 shadow-xl">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- In-Sample Dropzone -->
+        <div id="drop-is" class="relative group border-2 border-dashed border-slate-700 hover:border-cyan-500/70 rounded-xl p-4 bg-[#0d1526] transition cursor-pointer">
+          <input id="file-is" type="file" accept=".htm,.html" class="hidden" />
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-semibold text-cyan-300">In-Sample (IS) 樣本內報告</span>
+                  <span id="badge-is-platform" class="hidden text-[11px] font-mono font-bold px-2 py-0.5 rounded"></span>
+                </div>
+                <p id="status-is" class="text-xs text-slate-400 mt-0.5">拖放 MT5 / MT4 `.html` 報告到此，或點擊揀檔</p>
+              </div>
+            </div>
+            <button id="clear-is" type="button" class="hidden text-xs px-2 py-1 rounded bg-slate-800 hover:bg-rose-900/50 text-slate-400 hover:text-rose-300 border border-slate-700 transition">清除</button>
+          </div>
+        </div>
+
+        <!-- Out-of-Sample Dropzone -->
+        <div id="drop-oos" class="relative group border-2 border-dashed border-slate-700 hover:border-emerald-500/70 rounded-xl p-4 bg-[#0d1526] transition cursor-pointer">
+          <input id="file-oos" type="file" accept=".htm,.html" class="hidden" />
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-semibold text-emerald-300">Out-of-Sample (OOS) 樣本外報告</span>
+                  <span id="badge-oos-platform" class="hidden text-[11px] font-mono font-bold px-2 py-0.5 rounded"></span>
+                </div>
+                <p id="status-oos" class="text-xs text-slate-400 mt-0.5">拖放 MT5 / MT4 `.html` 報告到此（可留空或與 IS 自動拼接）</p>
+              </div>
+            </div>
+            <button id="clear-oos" type="button" class="hidden text-xs px-2 py-1 rounded bg-slate-800 hover:bg-rose-900/50 text-slate-400 hover:text-rose-300 border border-slate-700 transition">清除</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Global Controls Row -->
+      <div class="pt-3 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+        <!-- Exclude EOT Toggle -->
+        <label class="flex items-center justify-between gap-2 bg-[#0d1526] border border-slate-800 rounded-lg px-3 py-2 cursor-pointer">
+          <span class="text-slate-300">撇除強制平倉 (<span class="font-mono text-amber-300">end of test / close at stop</span>)</span>
+          <input id="ctrl-exclude-eot" type="checkbox" class="w-4 h-4 accent-cyan-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- Account Type & Friction Preset -->
+        <div class="flex items-center gap-2 bg-[#0d1526] border border-slate-800 rounded-lg px-3 py-1.5">
+          <span class="text-slate-400 shrink-0">帳戶/摩擦模式:</span>
+          <select id="ctrl-acct-type" class="w-full bg-slate-900 text-slate-200 border border-slate-700 rounded px-2 py-1 focus:outline-none focus:border-cyan-500">
+            <option value="none">原始報表 ($0.00/lot)</option>
+            <option value="sc" selected>Cent / .sc 1:1 ($0.06/lot 壓力測試)</option>
+            <option value="std">Standard 標準倉 ($6.00/lot)</option>
+            <option value="custom">自訂每手摩擦成本</option>
+          </select>
+        </div>
+
+        <!-- Editable Friction $/lot -->
+        <div class="flex items-center gap-2 bg-[#0d1526] border border-slate-800 rounded-lg px-3 py-1.5">
+          <span class="text-slate-400 shrink-0">額外佣金+滑點 ($/lot):</span>
+          <input id="ctrl-friction" type="number" step="0.01" min="0" value="0.00" class="num w-24 ml-auto bg-slate-900 text-cyan-300 border border-slate-700 rounded px-2 py-1 text-right focus:outline-none focus:border-cyan-500" />
+        </div>
+
+        <!-- Server Time to HKT Offset -->
+        <div class="flex items-center gap-2 bg-[#0d1526] border border-slate-800 rounded-lg px-3 py-1.5">
+          <span class="text-slate-400 shrink-0">時區換算 (HKT):</span>
+          <select id="ctrl-tz-offset" class="w-full bg-slate-900 text-slate-200 border border-slate-700 rounded px-2 py-1 focus:outline-none focus:border-cyan-500">
+            <option value="6">GMT+2 冬令 (+6h → HKT)</option>
+            <option value="5" selected>GMT+3 夏令 (+5h → HKT)</option>
+            <option value="0">原始 Server Time (+0h)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Dataset Scope Switcher (Shown when data loaded) -->
+      <div id="scope-bar" class="hidden pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5" id="scope-buttons">
+          <span class="text-xs text-slate-400 mr-1">檢視區間:</span>
+          <button data-scope="is" class="scope-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 bg-slate-800/80 text-slate-300 hover:text-white transition cursor-pointer">In-Sample (IS)</button>
+          <button data-scope="oos" class="scope-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 bg-slate-800/80 text-slate-300 hover:text-white transition cursor-pointer">Out-of-Sample (OOS)</button>
+          <button data-scope="stitched" class="scope-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 bg-slate-800/80 text-slate-300 hover:text-white transition cursor-pointer">Stitched 合併全期 (IS + OOS)</button>
+          <button data-scope="compare" class="scope-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 bg-slate-800/80 text-slate-300 hover:text-white transition cursor-pointer">IS vs OOS 並排對比</button>
+        </div>
+        <div id="active-meta-pills" class="flex flex-wrap items-center gap-2 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- Five Main Navigation Tabs -->
+    <nav class="flex flex-wrap gap-2 border-b border-slate-800 pb-3" role="tablist">
+      <button data-tab="tab-core" class="nav-tab tab-btn-active px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg border border-slate-700 transition cursor-pointer">
+        1. Core Expectancy &amp; 風控體檢
+      </button>
+      <button data-tab="tab-dist" class="nav-tab px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg border border-slate-800 bg-[#111827] text-slate-300 hover:text-white hover:border-slate-600 transition cursor-pointer">
+        2. 持倉時間 &amp; Single vs Basket
+      </button>
+      <button data-tab="tab-session" class="nav-tab px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg border border-slate-800 bg-[#111827] text-slate-300 hover:text-white hover:border-slate-600 transition cursor-pointer">
+        3. 建議交易時段 &amp; SL 回本
+      </button>
+      <button data-tab="tab-library" class="nav-tab px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg border border-slate-800 bg-[#111827] text-slate-300 hover:text-white hover:border-slate-600 transition cursor-pointer">
+        4. 多 EA 歷史紀錄庫 &amp; 比較圖表 <span id="lib-count-badge" class="ml-1 num text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">0</span>
+      </button>
+      <button data-tab="tab-capital" class="nav-tab px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg border border-slate-800 bg-[#111827] text-slate-300 hover:text-white hover:border-slate-600 transition cursor-pointer">
+        5. 1:1 本金配置與止損回本試算表
+      </button>
+    </nav>
+
+    <!-- Empty State Banner (Tabs 1-3 when no report loaded) -->
+    <div id="empty-state" class="bg-[#111827] border border-slate-800 rounded-xl p-10 text-center space-y-3">
+      <div class="w-12 h-12 mx-auto rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-center text-cyan-400">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+      </div>
+      <h2 class="text-base font-semibold text-white">尚未載入回測報告</h2>
+      <p class="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto">
+        請將 MT5 或 MT4 匯出嘅 <span class="font-mono text-slate-200">.html / .htm</span> 報告拖放到上方 In-Sample 或 Out-of-Sample 槽位，或者點擊右上方「<span class="text-indigo-300">載入示範數據</span>」即刻預覽完整 18 個月審計報告。
+      </p>
+    </div>
+
+    <!-- ================================================================
+         TAB 1: CORE EXPECTANCY, RISK & QUANT RED FLAGS
+         ================================================================ -->
+    <section id="tab-core" class="tab-panel hidden space-y-5">
+      <!-- Metadata Header Strip -->
+      <div id="core-meta-strip" class="bg-[#111827] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"></div>
+
+      <!-- KPI Cards -->
+      <div id="core-kpi-grid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3"></div>
+
+      <!-- Equity Curve + Red Flags Grid -->
+      <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
+        <div class="xl:col-span-2 bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Basket 累積資金曲線 (Cumulative Net PnL)</h3>
+              <p class="text-xs text-slate-400">以完整 Basket 組合為單位（青色 = IS、翠綠色 = OOS、紅點 = 虧損止損組）</p>
+            </div>
+            <span id="equity-chart-note" class="text-xs font-mono text-slate-400"></span>
+          </div>
+          <div class="h-72 relative">
+            <canvas id="chart-equity"></canvas>
+          </div>
+        </div>
+
+        <!-- Automated Quant Red-Flag Diagnostic Panel -->
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4 flex flex-col">
+          <h3 class="text-sm font-semibold text-white mb-1 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            Quant Red-Flag 自動風控體檢
+          </h3>
+          <p class="text-xs text-slate-400 mb-3">自動偵測漏平 Bug、過擬合衰減、尾端風險與多空失衡</p>
+          <div id="red-flags-list" class="space-y-2.5 overflow-y-auto max-h-72 pr-1"></div>
+        </div>
+      </div>
+
+      <!-- Detailed Audit Comparison Table -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+        <h3 class="text-sm font-semibold text-white mb-3">Core Expectancy &amp; Risk Summary（Basket 組合基準）</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse" id="table-core-summary"></table>
+        </div>
+      </div>
+
+      <!-- Buy vs Sell & Monthly Breakdown -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <h3 class="text-sm font-semibold text-white mb-3">Buy vs Sell 雙邊平衡度審計</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse" id="table-buysell"></table>
+          </div>
+        </div>
+
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-semibold text-white">月度收益明細 (Monthly Net PnL)</h3>
+            <span id="monthly-green-ratio" class="text-xs font-mono text-emerald-400"></span>
+          </div>
+          <div class="overflow-x-auto max-h-64 overflow-y-auto">
+            <table class="w-full text-xs text-left border-collapse" id="table-monthly"></table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 2: HOLDING TIME & SINGLE VS BASKET ORDER DISTRIBUTION
+         ================================================================ -->
+    <section id="tab-dist" class="tab-panel hidden space-y-5">
+      <!-- Single vs Basket Summary Cards -->
+      <div id="dist-hero-cards" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+      <!-- Single Order vs Basket Order Table -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+        <h3 class="text-sm font-semibold text-white mb-1">Single Order (Layer 1) vs Basket / Batch Order (Layer 2+) 總覽</h3>
+        <p class="text-xs text-slate-400 mb-3">對比單張首單與多層網格加倉組合嘅勝率、期望值與持倉時間分佈</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse" id="table-single-vs-batch"></table>
+        </div>
+      </div>
+
+      <!-- Layer-by-Layer Expected Distribution Table -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+        <h3 class="text-sm font-semibold text-white mb-1">各層數詳細分佈 (Layer-by-Layer Expected Distribution &amp; Holding Time)</h3>
+        <p class="text-xs text-slate-400 mb-3">精準拆解 Layer 1 至 Layer 5+ 佔比、平均/中位/最長持倉小時</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse" id="table-layers"></table>
+        </div>
+      </div>
+
+      <!-- Two Side-by-Side Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <h3 class="text-sm font-semibold text-white mb-3">各層數淨盈虧 ($) 與 Basket 數目分佈</h3>
+          <div class="h-72 relative">
+            <canvas id="chart-layer-pnl"></canvas>
+          </div>
+        </div>
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+          <h3 class="text-sm font-semibold text-white mb-3">持倉時間對比 (Single Order vs 各 Batch 層數，小時)</h3>
+          <div class="h-72 relative">
+            <canvas id="chart-holding-time"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Losing Baskets Audit Table -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-semibold text-white">虧損組別明細審計 (Losing Baskets Audit)</h3>
+            <p class="text-xs text-slate-400">逐筆追蹤所有負盈虧 Basket 嘅方向、層數、總手數與持倉時長</p>
+          </div>
+          <span id="losing-baskets-count" class="text-xs font-mono px-2 py-1 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30"></span>
+        </div>
+        <div class="overflow-x-auto max-h-80 overflow-y-auto">
+          <table class="w-full text-xs text-left border-collapse" id="table-losing-baskets"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 3: RECOMMENDED TRADING SESSION & SL RECOVERY
+         ================================================================ -->
+    <section id="tab-session" class="tab-panel hidden space-y-5">
+      <!-- Recommended Session Box + SL Recovery Panel -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Recommended Trading Window Box -->
+        <div class="bg-[#111827] border border-cyan-500/30 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-cyan-300">建議交易時段 (Recommended Trading Window)</h3>
+            <span id="session-tz-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300"></span>
+          </div>
+          <div id="recommended-session-body" class="space-y-3 text-xs"></div>
+        </div>
+
+        <!-- SL Recovery Assessment Panel -->
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-white">SL Recovery Assessment (止損回本交易日評估)</h3>
+              <p class="text-xs text-slate-400">比較活躍交易日 (Active Days) 與市場交易日 (252日/年)</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <label for="input-sim-full-sl" class="text-slate-400">模擬滿額止損 ($):</label>
+              <input id="input-sim-full-sl" type="number" step="0.1" min="0.01" value="5.00" class="num w-20 bg-slate-900 text-rose-300 border border-slate-700 rounded px-2 py-1 text-right focus:outline-none focus:border-cyan-500" />
+            </div>
+          </div>
+          <div id="sl-recovery-body" class="space-y-3"></div>
+        </div>
+      </div>
+
+      <!-- Hourly Performance Combo Chart -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-sm font-semibold text-white">24 小時入場時段表現 (Hourly Net PnL &amp; Basket Count)</h3>
+            <p class="text-xs text-slate-400">按首單入場小時（Server Time）統計，綠柱 = 正收益、紅柱 = 虧損、黃線 = 開單數目</p>
+          </div>
+        </div>
+        <div class="h-72 relative">
+          <canvas id="chart-hourly"></canvas>
+        </div>
+      </div>
+
+      <!-- Full 24-Hour Breakdown Table -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+        <h3 class="text-sm font-semibold text-white mb-3">24 小時逐時段量化明細 (Server Time &amp; HKT 對照)</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse" id="table-hourly"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 4: MULTI-EA HISTORY LIBRARY & COMPARISON CHARTS
+         ================================================================ -->
+    <section id="tab-library" class="tab-panel hidden space-y-5">
+      <!-- Toolbar -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-semibold text-white">多 EA 歷史紀錄庫 (Multi-EA History Library)</h3>
+          <p class="text-xs text-slate-400">自動讀取 GitHub Repo 嘅 <span class="font-mono text-cyan-300">./ea_library.json</span> 並同步瀏覽器 <span class="font-mono">localStorage</span>；勾選 2 隻以上 EA 即刻開比較圖表</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <input id="lib-search" type="text" placeholder="搜尋 EA / Symbol..." class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500" />
+          <select id="lib-filter-platform" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-cyan-500">
+            <option value="ALL">全部平台 (MT5 + MT4)</option>
+            <option value="MT5">只睇 MT5</option>
+            <option value="MT4">只睇 MT4</option>
+          </select>
+          <button id="btn-lib-export" type="button" class="px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-200 border border-cyan-500/40 transition cursor-pointer">
+            匯出 ea_library.json (存入 GitHub)
+          </button>
+          <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+            匯入 JSON
+            <input id="file-lib-import" type="file" accept=".json" class="hidden" />
+          </label>
+          <button id="btn-lib-clear" type="button" class="px-3 py-1.5 rounded-lg bg-rose-900/25 hover:bg-rose-900/50 text-rose-300 border border-rose-500/30 transition cursor-pointer">
+            清空紀錄庫
+          </button>
+        </div>
+      </div>
+
+      <!-- Library Table -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse" id="table-library"></table>
+        </div>
+      </div>
+
+      <!-- Interactive Multi-EA Comparison Chart Panel -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-semibold text-white">多 EA 並排量化比較圖表 (Multi-EA Comparison)</h3>
+            <p id="compare-hint" class="text-xs text-slate-400">請喺上方表格勾選 2 隻或以上 EA 紀錄進行對比</p>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-slate-400">柱狀圖比較指標:</span>
+            <select id="ctrl-compare-metric" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-cyan-300 focus:outline-none focus:border-cyan-500">
+              <option value="basketPF">Basket Profit Factor (PF)</option>
+              <option value="recoveryFactor">Recovery Factor (RF)</option>
+              <option value="netProfit">Total Net Profit ($)</option>
+              <option value="ev">Mathematical Expectancy (EV $)</option>
+              <option value="maxEqDD">Max Equity Drawdown ($)</option>
+              <option value="fullSlRecMarket">Full SL 回本市場日數 (Days)</option>
+              <option value="winRate">Basket Win Rate (%)</option>
+              <option value="avgHoldBatch">Batch 平均持倉時間 (Hours)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div class="bg-[#0d1526] border border-slate-800 rounded-xl p-4">
+            <h4 class="text-xs font-semibold text-slate-300 mb-3">單項核心指標橫向對比 (Bar Chart)</h4>
+            <div class="h-72 relative">
+              <canvas id="chart-ea-bar"></canvas>
+            </div>
+          </div>
+          <div class="bg-[#0d1526] border border-slate-800 rounded-xl p-4">
+            <h4 class="text-xs font-semibold text-slate-300 mb-3">五維綜合量化雷達圖 (Normalized Radar 0–100)</h4>
+            <div class="h-72 relative">
+              <canvas id="chart-ea-radar"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 5: 1:1 CAPITAL ALLOCATION & SL RECOVERY CALCULATOR
+         ================================================================ -->
+    <section id="tab-capital" class="tab-panel hidden space-y-5">
+      <!-- Editable Parameters Card -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-semibold text-white">1:1 本金配置與止損回本試算表 ($5,000 – $100,000)</h3>
+            <p class="text-xs text-slate-400">嚴格採用 1:1 帳面資金表達（不做美分換算）；預設每 $1,000 本金配 0.01 起始手數，支援手動微調並即時更新全部 96 級距</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <button id="btn-sync-cap" type="button" class="px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-200 border border-cyan-500/40 transition cursor-pointer">
+              從目前回測報告同步參數
+            </button>
+            <button id="btn-export-csv" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 transition cursor-pointer">
+              匯出 CSV 試算表
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 text-xs">
+          <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-2.5">
+            <label class="block text-slate-400 mb-1">每 0.01 手對應本金 ($)</label>
+            <input id="cap-per-lot" type="number" step="100" min="100" value="1000" class="cap-input num w-full bg-slate-900 text-cyan-300 border border-slate-700 rounded px-2 py-1 focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-2.5">
+            <label class="block text-slate-400 mb-1">基準起始手數 (Lot)</label>
+            <input id="cap-base-lot" type="number" step="0.01" min="0.01" value="0.01" class="cap-input num w-full bg-slate-900 text-slate-200 border border-slate-700 rounded px-2 py-1 focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-2.5">
+            <label class="block text-slate-400 mb-1">基準滿倉總手數</label>
+            <input id="cap-max-basket-lot" type="number" step="0.01" min="0.01" value="0.10" class="cap-input num w-full bg-slate-900 text-slate-200 border border-slate-700 rounded px-2 py-1 focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-2.5">
+            <label class="block text-slate-400 mb-1">基準月淨利 ($)</label>
+            <input id="cap-base-monthly" type="number" step="0.01" value="1.11" class="cap-input num w-full bg-slate-900 text-emerald-300 border border-slate-700 rounded px-2 py-1 focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-2.5">
+            <label class="block text-slate-400 mb-1">基準最大回撤 DD ($)</label>
+            <input id="cap-base-dd" type="number" step="0.01" min="0" value="5.67" class="cap-input num w-full bg-slate-900 text-amber-300 border border-slate-700 rounded px-2 py-1 focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-2.5">
+            <label class="block text-slate-400 mb-1">基準單次滿額 SL ($)</label>
+            <input id="cap-base-sl" type="number" step="0.01" min="0" value="5.00" class="cap-input num w-full bg-slate-900 text-rose-300 border border-slate-700 rounded px-2 py-1 focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-2.5">
+            <label class="block text-slate-400 mb-1">基準日均利 (活躍/市場)</label>
+            <div class="flex gap-1">
+              <input id="cap-daily-active" type="number" step="0.001" value="0.081" title="活躍交易日日均淨利 ($)" class="cap-input num w-1/2 bg-slate-900 text-slate-200 border border-slate-700 rounded px-1.5 py-1 focus:outline-none focus:border-cyan-500" />
+              <input id="cap-daily-market" type="number" step="0.001" value="0.053" title="市場交易日日均淨利 ($)" class="cap-input num w-1/2 bg-slate-900 text-slate-200 border border-slate-700 rounded px-1.5 py-1 focus:outline-none focus:border-cyan-500" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Highlight Bar -->
+        <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 text-xs">
+          <span class="text-slate-400">快速跳轉 / 標亮本金 ($):</span>
+          <input id="cap-highlight-val" type="number" step="1000" min="5000" max="100000" value="10000" class="num w-28 bg-slate-900 text-cyan-300 border border-slate-700 rounded px-2 py-1 focus:outline-none focus:border-cyan-500" />
+          <button type="button" data-jump="5000" class="cap-jump px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer num">$5,000</button>
+          <button type="button" data-jump="10000" class="cap-jump px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer num">$10,000</button>
+          <button type="button" data-jump="25000" class="cap-jump px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer num">$25,000</button>
+          <button type="button" data-jump="50000" class="cap-jump px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer num">$50,000</button>
+          <button type="button" data-jump="100000" class="cap-jump px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer num">$100,000</button>
+          <span class="ml-auto text-slate-500">共 96 級距（每 $1,000 一格）</span>
+        </div>
+      </div>
+
+      <!-- 96-Tier Allocation Table -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-4">
+        <div class="overflow-x-auto max-h-[600px] overflow-y-auto" id="cap-table-scroll">
+          <table class="w-full text-xs text-left border-collapse" id="table-capital"></table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Markdown Preview Modal (Custom UI, Zero alert/confirm) -->
+  <div id="md-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="bg-[#111827] border border-slate-700 rounded-xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">匯出量化審計報告 (Markdown)</h3>
+        <div class="flex items-center gap-2">
+          <button id="btn-md-copy" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-200 border border-cyan-500/40 cursor-pointer">複製全文</button>
+          <button id="btn-md-download" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 cursor-pointer">下載 .md</button>
+          <button id="btn-md-close" type="button" class="px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">關閉</button>
+        </div>
+      </div>
+      <textarea id="md-output" readonly class="flex-1 w-full p-4 bg-[#0b1120] text-slate-200 font-mono text-xs resize-none focus:outline-none"></textarea>
+    </div>
+  </div>
+
+  <!-- ==================================================================
+       CLIENT-SIDE QUANT PARSER, ANALYTICS ENGINE & UI CONTROLLER
+       ================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ------------------------------------------------------------------
+      // GLOBAL APPLICATION STATE
+      // ------------------------------------------------------------------
+      const STORAGE_KEY = 'kinetix_quant_ea_library_v1';
+      const state = {
+        isData: null,        // Parsed IS report object
+        oosData: null,       // Parsed OOS report object
+        activeScope: 'is',   // 'is' | 'oos' | 'stitched' | 'compare'
+        activeTab: 'tab-core',
+        excludeEOT: false,
+        frictionPerLot: 0.0,
+        hktOffset: 5,
+        simFullSL: 5.0,
+        library: [],         // Multi-EA saved records
+        selectedLibIds: new Set(),
+        clearLibConfirmArmed: false,
+        charts: {}           // Chart.js instance registry
+      };
+
+      // ------------------------------------------------------------------
+      // UTILITY HELPERS
+      // ------------------------------------------------------------------
+      function showToast(msg, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const colors = {
+          info: 'bg-slate-800/95 border-cyan-500/50 text-cyan-100',
+          success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100',
+          warn: 'bg-amber-950/95 border-amber-500/60 text-amber-100',
+          error: 'bg-rose-950/95 border-rose-500/60 text-rose-100'
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto px-3.5 py-2.5 rounded-lg border text-xs shadow-lg transition-opacity duration-300 ${colors[type] || colors.info}`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 300);
+        }, 3400);
+      }
+
+      function parseNum(str) {
+        if (str === null || str === undefined) return 0;
+        const cleaned = String(str).replace(/[\s\u00A0,]/g, '').replace(/[^\d.\-+]/g, '');
+        const v = parseFloat(cleaned);
+        return Number.isFinite(v) ? v : 0;
+      }
+
+      function parseDDField(str) {
+        // Parses e.g. "5.67 (0.06%)" or "0.06% (5.67)" or "5.67"
+        if (!str) return { amount: 0, pct: 0 };
+        const s = String(str).trim();
+        const parenMatch = s.match(/([0-9\s.,]+)\s*\(([0-9.,]+)%\)/);
+        if (parenMatch) {
+          return { amount: parseNum(parenMatch[1]), pct: parseNum(parenMatch[2]) };
+        }
+        const pctFirst = s.match(/([0-9.,]+)%\s*\(([0-9\s.,]+)\)/);
+        if (pctFirst) {
+          return { amount: parseNum(pctFirst[2]), pct: parseNum(pctFirst[1]) };
+        }
+        return { amount: parseNum(s), pct: 0 };
+      }
+
+      function parseMTDate(str) {
+        // Parses "YYYY.MM.DD HH:MM:SS" or "YYYY.MM.DD HH:MM" strictly as UTC epoch to preserve exact Server Time hour
+        if (!str) return null;
+        const m = String(str).trim().match(/(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+        if (!m) return null;
+        const y = parseInt(m[1], 10);
+        const mo = parseInt(m[2], 10) - 1;
+        const d = parseInt(m[3], 10);
+        const H = m[4] ? parseInt(m[4], 10) : 0;
+        const M = m[5] ? parseInt(m[5], 10) : 0;
+        const S = m[6] ? parseInt(m[6], 10) : 0;
+        return Date.UTC(y, mo, d, H, M, S);
+      }
+
+      function fmtEpoch(ms) {
+        if (!ms || !Number.isFinite(ms)) return '-';
+        const d = new Date(ms);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getUTCFullYear()}.${pad(d.getUTCMonth() + 1)}.${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+      }
+
+      function fmtDateKey(ms) {
+        const d = new Date(ms);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+      }
+
+      function fmtMonthKey(ms) {
+        const d = new Date(ms);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
+      }
+
+      function fmtMoney(v, showSign = false) {
+        if (!Number.isFinite(v)) return '-';
+        const absStr = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (v < -1e-9) return `-$${absStr}`;
+        if (showSign && v > 1e-9) return `+$${absStr}`;
+        return `$${absStr}`;
+      }
+
+      function fmtPF(v) {
+        if (v === Infinity || v > 9999) return '∞';
+        if (!Number.isFinite(v)) return '-';
+        return v.toFixed(2);
+      }
+
+      function fmtHours(h) {
+        if (!Number.isFinite(h)) return '-';
+        return `${h.toFixed(2)}h`;
+      }
+
+      function median(arr) {
+        if (!arr || arr.length === 0) return 0;
+        const sorted = [...arr].sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        return sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      }
+
+      function stdDev(arr) {
+        if (!arr || arr.length < 2) return 0;
+        const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
+        const variance = arr.reduce((sum, x) => sum + Math.pow(x - avg, 2), 0) / (arr.length - 1);
+        return Math.sqrt(variance);
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function platformBadgeHtml(platform) {
+        if (platform === 'MT5') {
+          return `<span class="inline-flex items-center px-2 py-0.5 rounded font-mono text-[11px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">MT5</span>`;
+        }
+        if (platform === 'MT4') {
+          return `<span class="inline-flex items-center px-2 py-0.5 rounded font-mono text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/40">MT4</span>`;
+        }
+        return `<span class="inline-flex items-center px-2 py-0.5 rounded font-mono text-[11px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/40">${escapeHtml(platform)}</span>`;
+      }
+
+      function destroyChart(key) {
+        if (state.charts[key]) {
+          state.charts[key].destroy();
+          delete state.charts[key];
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // 1. FILE ENCODING AUTO-DETECTION (BOM INSPECTION)
+      // ------------------------------------------------------------------
+      function decodeReportBuffer(arrayBuffer) {
+        const bytes = new Uint8Array(arrayBuffer);
+        if (bytes.length >= 2) {
+          // UTF-16LE BOM
+          if (bytes[0] === 0xFF && bytes[1] === 0xFE) {
+            return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+          }
+          // UTF-16BE BOM
+          if (bytes[0] === 0xFE && bytes[1] === 0xFF) {
+            return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+          }
+        }
+        if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+          return new TextDecoder('utf-8').decode(bytes.subarray(3));
+        }
+        // Heuristic: check for null bytes indicating UTF-16LE without BOM
+        let zeroOdd = 0;
+        const sampleLen = Math.min(bytes.length, 400);
+        for (let i = 1; i < sampleLen; i += 2) {
+          if (bytes[i] === 0) zeroOdd++;
+        }
+        if (sampleLen > 40 && zeroOdd > sampleLen * 0.35) {
+          return new TextDecoder('utf-16le').decode(bytes);
+        }
+        try {
+          return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch (_) {
+          return new TextDecoder('windows-1252').decode(bytes);
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // 2. DUAL PLATFORM AUTO-DETECTION (MT5 vs MT4)
+      // ------------------------------------------------------------------
+      function detectPlatform(doc, rawText) {
+        const lower = rawText.toLowerCase();
+        // Check for MT5 Deals table header (Direction column + Deal column)
+        const allRows = Array.from(doc.querySelectorAll('tr'));
+        let hasMt5DealsHeader = false;
+        let hasMt4TesterHeader = false;
+        let hasMt4StatementHeader = false;
+
+        for (const tr of allRows) {
+          const cells = Array.from(tr.children).map(c => c.textContent.trim().toLowerCase());
+          if (cells.length >= 11 && cells.includes('deal') && cells.includes('direction') && cells.includes('profit')) {
+            hasMt5DealsHeader = true;
+            break;
+          }
+          if (cells.length >= 9 && cells[0] === '#' && cells.includes('order') && cells.includes('size')) {
+            hasMt4TesterHeader = true;
+          }
+          if (cells.length >= 12 && cells.includes('ticket') && cells.includes('open time') && cells.includes('close time')) {
+            hasMt4StatementHeader = true;
+          }
+        }
+
+        if (hasMt5DealsHeader || (lower.includes('history quality:') && lower.includes('expert:'))) {
+          return 'MT5';
+        }
+        if (hasMt4TesterHeader || hasMt4StatementHeader || lower.includes('modelling quality') || lower.includes('closed transactions') || lower.includes('close at stop')) {
+          return 'MT4';
+        }
+        return 'MT5';
+      }
+
+      // ------------------------------------------------------------------
+      // 3. EXACT MT5 REPORT PARSER & BASKET RECONSTRUCTION
+      // ------------------------------------------------------------------
+      function parseMT5(doc, filename) {
+        const meta = {
+          platform: 'MT5',
+          filename,
+          eaName: filename.replace(/\.(html?|HTM[L]?)$/i, ''),
+          symbol: 'UNKNOWN',
+          period: 'N/A',
+          initialDeposit: 10000,
+          quality: 'N/A',
+          maxEqDD: 0,
+          maxEqDDPct: 0,
+          maxBalDD: 0,
+          maxBalDDPct: 0,
+          nativePF: 0,
+          nativeSharpe: 0,
+          nativeRF: 0
+        };
+
+        const rows = Array.from(doc.querySelectorAll('tr'));
+
+        // Extract key-value metadata across cells
+        for (const tr of rows) {
+          const cells = Array.from(tr.children);
+          for (let i = 0; i < cells.length - 1; i++) {
+            const label = cells[i].textContent.trim().toLowerCase();
+            const val = cells[i + 1].textContent.trim();
+            if (!label || !val) continue;
+
+            if (label === 'expert:') meta.eaName = val;
+            else if (label === 'symbol:') meta.symbol = val;
+            else if (label === 'period:') meta.period = val;
+            else if (label === 'initial deposit:') meta.initialDeposit = parseNum(val);
+            else if (label === 'history quality:') meta.quality = val;
+            else if (label === 'equity drawdown maximal:') {
+              const dd = parseDDField(val);
+              meta.maxEqDD = dd.amount;
+              meta.maxEqDDPct = dd.pct;
+            } else if (label === 'balance drawdown maximal:') {
+              const dd = parseDDField(val);
+              meta.maxBalDD = dd.amount;
+              meta.maxBalDDPct = dd.pct;
+            } else if (label === 'profit factor:') meta.nativePF = parseNum(val);
+            else if (label === 'sharpe ratio:') meta.nativeSharpe = parseNum(val);
+            else if (label === 'recovery factor:') meta.nativeRF = parseNum(val);
+          }
+        }
+
+        // Locate Deals table header row
+        let dealsStartIdx = -1;
+        for (let r = 0; r < rows.length; r++) {
+          const cells = Array.from(rows[r].children).map(c => c.textContent.trim().toLowerCase());
+          if (cells.length >= 12 && cells[0] === 'time' && cells[1] === 'deal' && cells.includes('direction')) {
+            dealsStartIdx = r + 1;
+            break;
+          }
+        }
+
+        const deals = [];
+        if (dealsStartIdx >= 0) {
+          for (let r = dealsStartIdx; r < rows.length; r++) {
+            const cells = Array.from(rows[r].children);
+            if (cells.length < 12) continue;
+            const timeStr = cells[0].textContent.trim();
+            const typeStr = cells[3].textContent.trim().toLowerCase();
+            const dirStr = cells[4].textContent.trim().toLowerCase();
+            if (typeStr !== 'buy' && typeStr !== 'sell') continue;
+            if (dirStr !== 'in' && dirStr !== 'out' && dirStr !== 'out by' && dirStr !== 'in/out') continue;
+
+            const timeMs = parseMTDate(timeStr);
+            if (!timeMs) continue;
+
+            deals.push({
+              timeStr,
+              timeMs,
+              dealId: cells[1].textContent.trim(),
+              symbol: cells[2].textContent.trim(),
+              type: typeStr,
+              direction: dirStr,
+              volume: parseNum(cells[5].textContent),
+              price: parseNum(cells[6].textContent),
+              orderId: cells[7].textContent.trim(),
+              comm: parseNum(cells[8].textContent),
+              swap: parseNum(cells[9].textContent),
+              profit: parseNum(cells[10].textContent),
+              balance: parseNum(cells[11].textContent),
+              comment: cells[12] ? cells[12].textContent.trim() : ''
+            });
+          }
+        }
+
+        // Reconstruct Baskets per side
+        const posOpen = { buy: [], sell: [] };
+        const posOut = { buy: [], sell: [] };
+        const baskets = [];
+        let basketSeq = 1;
+
+        function finalizeSideBasket(side) {
+          const ins = posOpen[side];
+          const outs = posOut[side];
+          if (ins.length === 0) return;
+
+          const openTime = Math.min(...ins.map(d => d.timeMs));
+          const closeTime = outs.length > 0 ? Math.max(...outs.map(d => d.timeMs)) : openTime;
+          const totalLots = ins.reduce((s, d) => s + d.volume, 0);
+          const baseLot = ins[0].volume;
+          const grossProfit = outs.reduce((s, d) => s + d.profit, 0) + ins.reduce((s, d) => s + d.profit, 0);
+          const comm = outs.reduce((s, d) => s + d.comm, 0) + ins.reduce((s, d) => s + d.comm, 0);
+          const swap = outs.reduce((s, d) => s + d.swap, 0) + ins.reduce((s, d) => s + d.swap, 0);
+          const netPnL = grossProfit + comm + swap;
+          const isEOT = outs.some(d => d.comment.toLowerCase().includes('end of test'));
+          const entryHour = new Date(openTime).getUTCHours();
+          const holdHours = Math.max(0, (closeTime - openTime) / 3600000);
+
+          baskets.push({
+            id: basketSeq++,
+            side: side.toUpperCase(),
+            layers: ins.length,
+            totalLots: Number(totalLots.toFixed(4)),
+            baseLot: Number(baseLot.toFixed(4)),
+            openTime,
+            closeTime,
+            entryHour,
+            holdHours,
+            grossProfit: Number(grossProfit.toFixed(4)),
+            comm: Number(comm.toFixed(4)),
+            swap: Number(swap.toFixed(4)),
+            netPnL: Number(netPnL.toFixed(4)),
+            isEOT,
+            platform: 'MT5'
+          });
+
+          posOpen[side] = [];
+          posOut[side] = [];
+        }
+
+        for (const d of deals) {
+          if (d.direction === 'in') {
+            posOpen[d.type].push(d);
+          } else if (d.direction === 'out' || d.direction === 'out by') {
+            const posSide = d.type === 'sell' ? 'buy' : 'sell';
+            posOut[posSide].push(d);
+            const inVol = posOpen[posSide].reduce((s, x) => s + x.volume, 0);
+            const outVol = posOut[posSide].reduce((s, x) => s + x.volume, 0);
+            if (inVol > 0 && Math.abs(inVol - outVol) < 1e-6) {
+              finalizeSideBasket(posSide);
+            }
+          }
+        }
+
+        // Flush any unclosed residual if present
+        if (posOut.buy.length > 0) finalizeSideBasket('buy');
+        if (posOut.sell.length > 0) finalizeSideBasket('sell');
+
+        baskets.sort((a, b) => a.closeTime - b.closeTime || a.openTime - b.openTime);
+        return { meta, baskets };
+      }
+
+      // ------------------------------------------------------------------
+      // 4. EXACT MT4 REPORT PARSER & BASKET RECONSTRUCTION
+      // ------------------------------------------------------------------
+      function parseMT4(doc, filename) {
+        const meta = {
+          platform: 'MT4',
+          filename,
+          eaName: filename.replace(/\.(html?|HTM[L]?)$/i, ''),
+          symbol: 'UNKNOWN',
+          period: 'N/A',
+          initialDeposit: 10000,
+          quality: 'N/A',
+          maxEqDD: 0,
+          maxEqDDPct: 0,
+          maxBalDD: 0,
+          maxBalDDPct: 0,
+          nativePF: 0,
+          nativeSharpe: 0,
+          nativeRF: 0
+        };
+
+        const rows = Array.from(doc.querySelectorAll('tr'));
+        // Extract EA name from header div/b if Strategy Tester Report
+        const titleDivs = Array.from(doc.querySelectorAll('div, th, b'));
+        for (let i = 0; i < Math.min(titleDivs.length, 15); i++) {
+          const txt = titleDivs[i].textContent.trim();
+          if (txt && !txt.toLowerCase().includes('strategy tester') && !txt.toLowerCase().includes('statement') && txt.length < 80 && i > 0) {
+            if (titleDivs[i - 1].textContent.toLowerCase().includes('strategy tester')) {
+              meta.eaName = txt;
+              break;
+            }
+          }
+        }
+
+        for (const tr of rows) {
+          const cells = Array.from(tr.children);
+          for (let i = 0; i < cells.length - 1; i++) {
+            const label = cells[i].textContent.trim().toLowerCase();
+            const val = cells[i + 1].textContent.trim();
+            if (!label || !val) continue;
+
+            if (label === 'symbol') meta.symbol = val.split('(')[0].trim();
+            else if (label === 'period') meta.period = val;
+            else if (label === 'initial deposit') meta.initialDeposit = parseNum(val);
+            else if (label === 'modelling quality') meta.quality = val;
+            else if (label === 'maximal drawdown') {
+              const dd = parseDDField(val);
+              meta.maxEqDD = dd.amount;
+              meta.maxEqDDPct = dd.pct;
+              meta.maxBalDD = dd.amount;
+              meta.maxBalDDPct = dd.pct;
+            } else if (label === 'profit factor') meta.nativePF = parseNum(val);
+          }
+        }
+
+        // Check format A: MT4 Strategy Tester (# | Time | Type | Order | Size | Price | S / L | T / P | Profit | Balance)
+        let testerHeaderIdx = -1;
+        let statementHeaderIdx = -1;
+        for (let r = 0; r < rows.length; r++) {
+          const cells = Array.from(rows[r].children).map(c => c.textContent.trim().toLowerCase());
+          if (cells.length >= 9 && cells[0] === '#' && cells.includes('order') && cells.includes('size')) {
+            testerHeaderIdx = r + 1;
+            break;
+          }
+          if (cells.length >= 12 && cells.includes('ticket') && cells.includes('open time') && cells.includes('close time')) {
+            statementHeaderIdx = r + 1;
+            break;
+          }
+        }
+
+        const closedTrades = [];
+
+        if (testerHeaderIdx >= 0) {
+          const openMap = new Map();
+          for (let r = testerHeaderIdx; r < rows.length; r++) {
+            const cells = Array.from(rows[r].children);
+            if (cells.length < 8) continue;
+            const timeMs = parseMTDate(cells[1].textContent);
+            const typeStr = cells[2].textContent.trim().toLowerCase();
+            const orderId = cells[3].textContent.trim();
+            const size = parseNum(cells[4].textContent);
+            if (!timeMs || !orderId) continue;
+
+            if (typeStr === 'buy' || typeStr === 'sell') {
+              openMap.set(orderId, {
+                orderId,
+                side: typeStr,
+                openTime: timeMs,
+                size
+              });
+            } else if (typeStr === 'close' || typeStr === 's/l' || typeStr === 't/p' || typeStr.includes('close at stop')) {
+              const opened = openMap.get(orderId);
+              if (!opened) continue;
+              const profit = cells[8] ? parseNum(cells[8].textContent) : 0;
+              closedTrades.push({
+                orderId: parseInt(orderId, 10) || orderId,
+                side: opened.side,
+                openTime: opened.openTime,
+                closeTime: timeMs,
+                volume: size > 0 ? size : opened.size,
+                grossProfit: profit,
+                comm: 0,
+                swap: 0,
+                netPnL: profit,
+                isEOT: typeStr.includes('close at stop')
+              });
+            }
+          }
+        } else if (statementHeaderIdx >= 0) {
+          // Format B: MT4 Statement Closed Transactions
+          for (let r = statementHeaderIdx; r < rows.length; r++) {
+            const cells = Array.from(rows[r].children);
+            if (cells.length < 13) continue;
+            const typeStr = cells[2].textContent.trim().toLowerCase();
+            if (typeStr !== 'buy' && typeStr !== 'sell') continue;
+            const openMs = parseMTDate(cells[1].textContent);
+            const closeMs = parseMTDate(cells[8].textContent);
+            if (!openMs || !closeMs) continue;
+            const sym = cells[4].textContent.trim();
+            if (meta.symbol === 'UNKNOWN' && sym) meta.symbol = sym;
+
+            const comm = parseNum(cells[10].textContent);
+            const taxes = parseNum(cells[11].textContent);
+            const swap = parseNum(cells[12].textContent);
+            const profit = parseNum(cells[13] ? cells[13].textContent : 0);
+
+            closedTrades.push({
+              orderId: parseInt(cells[0].textContent.trim(), 10) || cells[0].textContent.trim(),
+              side: typeStr,
+              openTime: openMs,
+              closeTime: closeMs,
+              volume: parseNum(cells[3].textContent),
+              grossProfit: profit,
+              comm: comm + taxes,
+              swap,
+              netPnL: profit + comm + taxes + swap,
+              isEOT: false
+            });
+          }
+        }
+
+        // Group same-direction trades closed within <= 15 seconds into one Basket
+        closedTrades.sort((a, b) => {
+          if (a.side !== b.side) return a.side.localeCompare(b.side);
+          if (a.closeTime !== b.closeTime) return a.closeTime - b.closeTime;
+          return (Number(a.orderId) || 0) - (Number(b.orderId) || 0);
+        });
+
+        const baskets = [];
+        let basketSeq = 1;
+        let currentGroup = [];
+
+        function flushGroup() {
+          if (currentGroup.length === 0) return;
+          currentGroup.sort((a, b) => a.openTime - b.openTime);
+          const openTime = Math.min(...currentGroup.map(t => t.openTime));
+          const closeTime = Math.max(...currentGroup.map(t => t.closeTime));
+          const totalLots = currentGroup.reduce((s, t) => s + t.volume, 0);
+          const baseLot = currentGroup[0].volume;
+          const grossProfit = currentGroup.reduce((s, t) => s + t.grossProfit, 0);
+          const comm = currentGroup.reduce((s, t) => s + t.comm, 0);
+          const swap = currentGroup.reduce((s, t) => s + t.swap, 0);
+          const netPnL = currentGroup.reduce((s, t) => s + t.netPnL, 0);
+          const isEOT = currentGroup.some(t => t.isEOT);
+          const entryHour = new Date(openTime).getUTCHours();
+          const holdHours = Math.max(0, (closeTime - openTime) / 3600000);
+
+          baskets.push({
+            id: basketSeq++,
+            side: currentGroup[0].side.toUpperCase(),
+            layers: currentGroup.length,
+            totalLots: Number(totalLots.toFixed(4)),
+            baseLot: Number(baseLot.toFixed(4)),
+            openTime,
+            closeTime,
+            entryHour,
+            holdHours,
+            grossProfit: Number(grossProfit.toFixed(4)),
+            comm: Number(comm.toFixed(4)),
+            swap: Number(swap.toFixed(4)),
+            netPnL: Number(netPnL.toFixed(4)),
+            isEOT,
+            platform: 'MT4'
+          });
+          currentGroup = [];
+        }
+
+        for (const t of closedTrades) {
+          if (currentGroup.length === 0) {
+            currentGroup.push(t);
+          } else {
+            const prev = currentGroup[currentGroup.length - 1];
+            if (t.side === prev.side && Math.abs(t.closeTime - prev.closeTime) <= 15000) {
+              currentGroup.push(t);
+            } else {
+              flushGroup();
+              currentGroup.push(t);
+            }
+          }
+        }
+        flushGroup();
+
+        baskets.sort((a, b) => a.closeTime - b.closeTime || a.openTime - b.openTime);
+        return { meta, baskets };
+      }
+
+      // ------------------------------------------------------------------
+      // 5. STITCHED COMBINED DATASET BUILDER
+      // ------------------------------------------------------------------
+      function buildStitchedDataset(isData, oosData) {
+        if (!isData && !oosData) return null;
+        if (isData && !oosData) return isData;
+        if (!isData && oosData) return oosData;
+
+        const isBaskets = isData.baskets.map(b => ({ ...b, segment: 'IS' }));
+        const oosBaskets = oosData.baskets.map(b => ({ ...b, segment: 'OOS' }));
+        const combined = [...isBaskets, ...oosBaskets].sort((a, b) => a.closeTime - b.closeTime || a.openTime - b.openTime);
+        combined.forEach((b, idx) => { b.id = idx + 1; });
+
+        const platform = isData.meta.platform === oosData.meta.platform
+          ? isData.meta.platform
+          : `${isData.meta.platform} / ${oosData.meta.platform}`;
+
+        const startStr = combined.length ? fmtDateKey(combined[0].openTime).replace(/-/g, '.') : '';
+        const endStr = combined.length ? fmtDateKey(combined[combined.length - 1].closeTime).replace(/-/g, '.') : '';
+
+        return {
+          meta: {
+            platform,
+            filename: `${isData.meta.filename} + ${oosData.meta.filename}`,
+            eaName: isData.meta.eaName === oosData.meta.eaName ? isData.meta.eaName : `${isData.meta.eaName} + ${oosData.meta.eaName}`,
+            symbol: isData.meta.symbol,
+            period: `${startStr} – ${endStr} (Stitched IS+OOS)`,
+            initialDeposit: isData.meta.initialDeposit || oosData.meta.initialDeposit || 10000,
+            quality: `IS: ${isData.meta.quality} | OOS: ${oosData.meta.quality}`,
+            maxEqDD: Math.max(isData.meta.maxEqDD || 0, oosData.meta.maxEqDD || 0),
+            maxEqDDPct: Math.max(isData.meta.maxEqDDPct || 0, oosData.meta.maxEqDDPct || 0),
+            maxBalDD: Math.max(isData.meta.maxBalDD || 0, oosData.meta.maxBalDD || 0),
+            maxBalDDPct: Math.max(isData.meta.maxBalDDPct || 0, oosData.meta.maxBalDDPct || 0),
+            nativePF: 0,
+            nativeSharpe: 0,
+            nativeRF: 0
+          },
+          baskets: combined
+        };
+      }
+
+      // ------------------------------------------------------------------
+      // 6. CORE QUANTITATIVE ANALYTICS ENGINE
+      // ------------------------------------------------------------------
+      function computeMetrics(dataset, options = {}) {
+        const excludeEOT = !!options.excludeEOT;
+        const frictionPerLot = Number(options.frictionPerLot) || 0;
+        const simFullSL = Number(options.simFullSL) || 5.0;
+
+        const rawBaskets = dataset.baskets || [];
+        const eotCount = rawBaskets.filter(b => b.isEOT).length;
+        const eotNetPnL = rawBaskets.filter(b => b.isEOT).reduce((s, b) => s + b.netPnL, 0);
+
+        const filtered = rawBaskets
+          .filter(b => !excludeEOT || !b.isEOT)
+          .map(b => {
+            const extraFriction = b.totalLots * frictionPerLot;
+            const adjNet = b.netPnL - extraFriction;
+            return { ...b, extraFriction, adjNet };
+          });
+
+        const totalBaskets = filtered.length;
+        const totalTrades = filtered.reduce((s, b) => s + b.layers, 0);
+        const totalLotsTraded = filtered.reduce((s, b) => s + b.totalLots, 0);
+        const baseLot = totalBaskets > 0 ? filtered[0].baseLot : 0.01;
+        const maxBasketLots = totalBaskets > 0 ? Math.max(...filtered.map(b => b.totalLots)) : 0.10;
+        const maxLayerObserved = totalBaskets > 0 ? Math.max(...filtered.map(b => b.layers)) : 0;
+
+        let netProfit = 0;
+        let grossProfit = 0;
+        let grossLoss = 0;
+        let wins = 0;
+        let losses = 0;
+        let breakevens = 0;
+        let rawNetProfit = 0;
+        let rawGrossProfit = 0;
+        let rawGrossLoss = 0;
+
+        let runningEq = 0;
+        let peakEq = 0;
+        let computedBasketDD = 0;
+        const equityCurve = [];
+
+        const pnls = [];
+        const activeDaySet = new Set();
+        const monthlyMap = new Map();
+        const buyBaskets = [];
+        const sellBaskets = [];
+        const losingBaskets = [];
+
+        for (const b of filtered) {
+          rawNetProfit += b.netPnL;
+          if (b.netPnL > 1e-6) rawGrossProfit += b.netPnL;
+          else if (b.netPnL < -1e-6) rawGrossLoss += b.netPnL;
+
+          const p = b.adjNet;
+          netProfit += p;
+          pnls.push(p);
+
+          if (p > 1e-6) {
+            wins++;
+            grossProfit += p;
+          } else if (p < -1e-6) {
+            losses++;
+            grossLoss += p;
+            losingBaskets.push(b);
+          } else {
+            breakevens++;
+          }
+
+          runningEq += p;
+          if (runningEq > peakEq) peakEq = runningEq;
+          const dd = peakEq - runningEq;
+          if (dd > computedBasketDD) computedBasketDD = dd;
+
+          equityCurve.push({
+            id: b.id,
+            closeTime: b.closeTime,
+            label: fmtDateKey(b.closeTime),
+            equity: Number(runningEq.toFixed(4)),
+            pnl: Number(p.toFixed(4)),
+            segment: b.segment || (dataset.defaultSegment || 'IS'),
+            isLoss: p < -1e-6
+          });
+
+          activeDaySet.add(fmtDateKey(b.closeTime));
+          const mKey = fmtMonthKey(b.closeTime);
+          if (!monthlyMap.has(mKey)) {
+            monthlyMap.set(mKey, { month: mKey, baskets: 0, wins: 0, losses: 0, netPnL: 0 });
+          }
+          const mObj = monthlyMap.get(mKey);
+          mObj.baskets++;
+          if (p > 1e-6) mObj.wins++;
+          else if (p < -1e-6) mObj.losses++;
+          mObj.netPnL += p;
+
+          if (b.side === 'BUY') buyBaskets.push(b);
+          else sellBaskets.push(b);
+        }
+
+        const winRate = totalBaskets > 0 ? (wins / totalBaskets) * 100 : 0;
+        const avgWin = wins > 0 ? grossProfit / wins : 0;
+        const avgLoss = losses > 0 ? grossLoss / losses : 0; // negative
+        const payoffRatio = avgLoss < -1e-9 ? avgWin / Math.abs(avgLoss) : (wins > 0 ? Infinity : 0);
+        const breakevenWR = (payoffRatio > 0 && Number.isFinite(payoffRatio))
+          ? (1 / (1 + payoffRatio)) * 100
+          : 0;
+
+        const ev = totalBaskets > 0 ? netProfit / totalBaskets : 0;
+        const basketPF = grossLoss < -1e-9 ? grossProfit / Math.abs(grossLoss) : (grossProfit > 0 ? Infinity : 0);
+        const rawBasketPF = rawGrossLoss < -1e-9 ? rawGrossProfit / Math.abs(rawGrossLoss) : (rawGrossProfit > 0 ? Infinity : 0);
+
+        const sd = stdDev(pnls);
+        const sqn = (totalBaskets >= 2 && sd > 1e-9) ? (ev / sd) * Math.sqrt(Math.min(totalBaskets, 100)) : 0;
+
+        let sqnRating = 'N/A';
+        if (totalBaskets >= 5) {
+          if (sqn < 1.6) sqnRating = 'Poor';
+          else if (sqn < 2.0) sqnRating = 'Below Avg';
+          else if (sqn < 2.5) sqnRating = 'Fair';
+          else if (sqn < 3.0) sqnRating = 'Good';
+          else if (sqn <= 5.0) sqnRating = 'Very Good';
+          else sqnRating = 'Superb (查尾端風險)';
+        }
+
+        const wProb = totalBaskets > 0 ? wins / totalBaskets : 0;
+        const kellyFull = (payoffRatio > 0 && Number.isFinite(payoffRatio))
+          ? (wProb - (1 - wProb) / payoffRatio) * 100
+          : (wProb > 0 ? 100 : 0);
+        const kellyQuarter = kellyFull / 4;
+
+        const maxEqDD = Math.max(dataset.meta.maxEqDD || 0, computedBasketDD);
+        const initialDep = dataset.meta.initialDeposit || 10000;
+        const maxEqDDPct = dataset.meta.maxEqDDPct > 0
+          ? dataset.meta.maxEqDDPct
+          : (initialDep > 0 ? (maxEqDD / initialDep) * 100 : 0);
+        const recoveryFactor = maxEqDD > 1e-9 ? netProfit / maxEqDD : 0;
+
+        // Days & Recovery
+        let calendarDays = 0;
+        if (filtered.length >= 2) {
+          const minT = Math.min(...filtered.map(b => b.openTime));
+          const maxT = Math.max(...filtered.map(b => b.closeTime));
+          calendarDays = Math.max(1, Math.round((maxT - minT) / 86400000));
+        } else if (filtered.length === 1) {
+          calendarDays = 1;
+        }
+        const activeDays = activeDaySet.size;
+        const marketDays = Math.max(activeDays, Math.round(calendarDays * (252 / 365)));
+        const monthsCount = Math.max(1, monthlyMap.size);
+        const avgMonthlyNet = netProfit / monthsCount;
+
+        const avgDailyActive = activeDays > 0 ? netProfit / activeDays : 0;
+        const avgDailyMarket = marketDays > 0 ? netProfit / marketDays : 0;
+        const worstLoss = losingBaskets.length > 0 ? Math.min(...losingBaskets.map(b => b.adjNet)) : 0;
+        const effFullSL = simFullSL > 0 ? simFullSL : (worstLoss < 0 ? Math.abs(worstLoss) : 5.0);
+
+        const actualAvgLossRecActive = (avgLoss < 0 && avgDailyActive > 0) ? Math.abs(avgLoss) / avgDailyActive : null;
+        const actualAvgLossRecMarket = (avgLoss < 0 && avgDailyMarket > 0) ? Math.abs(avgLoss) / avgDailyMarket : null;
+        const fullSlRecActive = avgDailyActive > 0 ? effFullSL / avgDailyActive : null;
+        const fullSlRecMarket = avgDailyMarket > 0 ? effFullSL / avgDailyMarket : null;
+
+        // EV Grade (Quant Grid/Martingale 3D Rating)
+        let evGrade = 'Poor';
+        if (ev <= 0 || basketPF < 1.20) evGrade = 'Poor';
+        else if (basketPF >= 2.0 && (fullSlRecMarket === null || fullSlRecMarket <= 65)) evGrade = 'Very Good';
+        else if (basketPF >= 1.5) evGrade = 'Good';
+        else evGrade = 'Fair';
+
+        // Group Stats Helper
+        function summarizeGroup(arr, label) {
+          const cnt = arr.length;
+          const gWins = arr.filter(b => b.adjNet > 1e-6).length;
+          const gLoss = arr.filter(b => b.adjNet < -1e-6).length;
+          const gProf = arr.filter(b => b.adjNet > 1e-6).reduce((s, b) => s + b.adjNet, 0);
+          const gLost = arr.filter(b => b.adjNet < -1e-6).reduce((s, b) => s + b.adjNet, 0);
+          const gNet = arr.reduce((s, b) => s + b.adjNet, 0);
+          const holds = arr.map(b => b.holdHours);
+          return {
+            label,
+            count: cnt,
+            share: totalBaskets > 0 ? (cnt / totalBaskets) * 100 : 0,
+            wins: gWins,
+            losses: gLoss,
+            winRate: cnt > 0 ? (gWins / cnt) * 100 : 0,
+            netPnL: gNet,
+            avgPnL: cnt > 0 ? gNet / cnt : 0,
+            pf: gLost < -1e-9 ? gProf / Math.abs(gLost) : (gProf > 0 ? Infinity : 0),
+            avgHold: cnt > 0 ? holds.reduce((a, b) => a + b, 0) / cnt : 0,
+            medianHold: median(holds),
+            maxHold: cnt > 0 ? Math.max(...holds) : 0
+          };
+        }
+
+        const singleStats = summarizeGroup(filtered.filter(b => b.layers === 1), 'Single Order (Layer 1)');
+        const batchStats = summarizeGroup(filtered.filter(b => b.layers >= 2), 'Basket / Batch Order (Layer 2+)');
+        const buyStats = summarizeGroup(buyBaskets, 'BUY');
+        const sellStats = summarizeGroup(sellBaskets, 'SELL');
+
+        // Layer-by-layer breakdown (1, 2, 3, 4, 5+)
+        const layerGroups = [
+          summarizeGroup(filtered.filter(b => b.layers === 1), 'Layer 1 (Single)'),
+          summarizeGroup(filtered.filter(b => b.layers === 2), 'Layer 2 (2-Order Batch)'),
+          summarizeGroup(filtered.filter(b => b.layers === 3), 'Layer 3 (3-Order Batch)'),
+          summarizeGroup(filtered.filter(b => b.layers === 4), 'Layer 4 (4-Order Batch)'),
+          summarizeGroup(filtered.filter(b => b.layers >= 5), 'Layer 5+ (Deep / Anomaly)')
+        ].filter(g => g.count > 0 || g.label.startsWith('Layer 1') || g.label.startsWith('Layer 2'));
+
+        // Hourly Performance (00..23)
+        const hourly = [];
+        for (let h = 0; h < 24; h++) {
+          const hb = filtered.filter(b => b.entryHour === h);
+          const st = summarizeGroup(hb, `${String(h).padStart(2, '0')}:00`);
+          const slHits = hb.filter(b => b.adjNet < -Math.max(0.5, effFullSL * 0.4)).length;
+          const maxL = hb.length > 0 ? Math.max(...hb.map(b => b.layers)) : 0;
+
+          let rec = '無交易';
+          if (hb.length > 0) {
+            if (st.netPnL < 0 || slHits > 0) rec = '避開';
+            else if (st.netPnL > 0 && st.winRate >= 95 && hb.length >= 2) rec = '建議';
+            else rec = '觀察';
+          }
+          hourly.push({
+            hour: h,
+            baskets: st.count,
+            wins: st.wins,
+            losses: st.losses,
+            winRate: st.winRate,
+            netPnL: st.netPnL,
+            ev: st.avgPnL,
+            avgHold: st.avgHold,
+            maxLayer: maxL,
+            slHits,
+            rec
+          });
+        }
+
+        // Best Contiguous 6-Hour & 8-Hour Recommended Windows (circular 24h)
+        function findBestWindow(len) {
+          let best = { start: 0, end: len, score: -Infinity, netPnL: 0, baskets: 0, slHits: 0, hours: [] };
+          for (let start = 0; start < 24; start++) {
+            let wNet = 0, wCnt = 0, wSL = 0;
+            const hrs = [];
+            for (let k = 0; k < len; k++) {
+              const hr = (start + k) % 24;
+              hrs.push(hr);
+              wNet += hourly[hr].netPnL;
+              wCnt += hourly[hr].baskets;
+              wSL += hourly[hr].slHits;
+            }
+            // Score rewards net PnL and penalizes SL hits
+            const score = wNet - wSL * 2.5;
+            if (wCnt > 0 && score > best.score) {
+              best = { start, end: (start + len) % 24, score, netPnL: wNet, baskets: wCnt, slHits: wSL, hours: hrs };
+            }
+          }
+          return best;
+        }
+
+        const best6h = findBestWindow(6);
+        const best8h = findBestWindow(8);
+        const dangerHours = hourly.filter(h => h.baskets > 0 && (h.netPnL < 0 || h.slHits > 0));
+
+        // Simulate performance if restricted to best 6h window
+        const sim6hBaskets = filtered.filter(b => best6h.hours.includes(b.entryHour));
+        const sim6hStats = summarizeGroup(sim6hBaskets, 'Best 6H');
+
+        const monthly = Array.from(monthlyMap.values()).sort((a, b) => a.month.localeCompare(b.month));
+
+        return {
+          meta: dataset.meta,
+          totalBaskets,
+          totalTrades,
+          totalLotsTraded,
+          baseLot,
+          maxBasketLots,
+          maxLayerObserved,
+          netProfit,
+          rawNetProfit,
+          grossProfit,
+          grossLoss,
+          wins,
+          losses,
+          breakevens,
+          winRate,
+          avgWin,
+          avgLoss,
+          worstLoss,
+          payoffRatio,
+          breakevenWR,
+          ev,
+          evGrade,
+          basketPF,
+          rawBasketPF,
+          sqn,
+          sqnRating,
+          kellyFull,
+          kellyQuarter,
+          maxEqDD,
+          maxEqDDPct,
+          recoveryFactor,
+          calendarDays,
+          activeDays,
+          marketDays,
+          monthsCount,
+          avgMonthlyNet,
+          avgDailyActive,
+          avgDailyMarket,
+          effFullSL,
+          actualAvgLossRecActive,
+          actualAvgLossRecMarket,
+          fullSlRecActive,
+          fullSlRecMarket,
+          eotCount,
+          eotNetPnL,
+          equityCurve,
+          singleStats,
+          batchStats,
+          layerGroups,
+          buyStats,
+          sellStats,
+          monthly,
+          losingBaskets,
+          hourly,
+          best6h,
+          best8h,
+          sim6hStats,
+          dangerHours
+        };
+      }
+
+      // ------------------------------------------------------------------
+      // 7. AUTOMATED QUANT RED-FLAG DIAGNOSTICS
+      // ------------------------------------------------------------------
+      function evaluateRedFlags(metrics, isMetrics, oosMetrics) {
+        const flags = [];
+
+        // (a) Orphaned / Over-layer close bug detection
+        if (metrics.maxLayerObserved >= 5) {
+          flags.push({
+            level: 'critical',
+            title: `異常深層 / 疑漏平孤兒單 (Max Layer = ${metrics.maxLayerObserved})`,
+            detail: `偵測到單一 Basket 超過 4 層加倉（最高 ${metrics.maxLayerObserved} 層），請即刻檢查平倉函數有冇 Requote Retry 與 Closing State Lock，避免跳空漏平衍生連環加倉巨虧。`
+          });
+        } else {
+          flags.push({
+            level: 'ok',
+            title: `層數控管正常 (最高 ${metrics.maxLayerObserved} 層)`,
+            detail: `全期未發現超層異常或孤兒單誤加倉現象，Basket 結構乾淨。`
+          });
+        }
+
+        // (b) Buy vs Sell Imbalance
+        if (metrics.buyStats.count > 0 && metrics.sellStats.count > 0) {
+          const buyNeg = metrics.buyStats.netPnL < 0;
+          const sellNeg = metrics.sellStats.netPnL < 0;
+          if (buyNeg !== sellNeg) {
+            const badSide = buyNeg ? 'BUY' : 'SELL';
+            flags.push({
+              level: 'critical',
+              title: `多空極端失衡：${badSide} 方向淨虧損`,
+              detail: `BUY 淨利 ${fmtMoney(metrics.buyStats.netPnL, true)} (PF ${fmtPF(metrics.buyStats.pf)}) vs SELL 淨利 ${fmtMoney(metrics.sellStats.netPnL, true)} (PF ${fmtPF(metrics.sellStats.pf)})。建議檢查大週期趨勢濾網（如 H4/D1 EMA）防止逆主趨勢開單。`
+            });
+          } else {
+            flags.push({
+              level: 'ok',
+              title: 'Buy / Sell 雙邊正收益平衡',
+              detail: `BUY (${metrics.buyStats.count}組, ${fmtMoney(metrics.buyStats.netPnL, true)}) 與 SELL (${metrics.sellStats.count}組, ${fmtMoney(metrics.sellStats.netPnL, true)}) 均錄得正回報，排除單靠單邊行情倖存。`
+            });
+          }
+        }
+
+        // (c) Thin Edge Warning
+        if (metrics.ev <= 0 || metrics.basketPF < 1.20) {
+          flags.push({
+            level: 'critical',
+            title: `優勢過薄 / 負期望值 (PF = ${fmtPF(metrics.basketPF)})`,
+            detail: `Basket Profit Factor 低於 1.20 合格線（EV = ${fmtMoney(metrics.ev, true)}），實盤點差擴大或滑點極易令策略倒蝕，禁止上實盤。`
+          });
+        } else if (metrics.basketPF < 1.50) {
+          flags.push({
+            level: 'warning',
+            title: `安全邊際中等 (PF = ${fmtPF(metrics.basketPF)})`,
+            detail: `策略具正優勢但緩衝偏薄，建議開啓摩擦成本滑桿測試 $6/std-lot 壓力下是否仍能維持 PF >= 1.30。`
+          });
+        }
+
+        // (d) Tail-Risk / Zero-SL Survivorship Bias
+        if (metrics.losses === 0 || (metrics.sqn > 5.0 && metrics.losses <= 1)) {
+          flags.push({
+            level: 'warning',
+            title: `尾端風險未充分暴露 (SQN = ${metrics.sqn.toFixed(2)}, 虧損組 = ${metrics.losses})`,
+            detail: `高勝率網格若樣本內幾乎零止損，SQN 會被大幅推高。務必配合 1 年以上 Out-of-Sample 壓力測試並按「模擬滿額 SL 回本日數」預留資金緩衝。`
+          });
+        }
+
+        // (e) IS vs OOS Performance Decay / Overfitting Check
+        if (isMetrics && oosMetrics) {
+          const evRatio = isMetrics.ev > 0 ? oosMetrics.ev / isMetrics.ev : 1;
+          if (oosMetrics.ev <= 0 && isMetrics.ev > 0) {
+            flags.push({
+              level: 'critical',
+              title: '嚴重 Overfitting 警告：OOS 樣本外轉負',
+              detail: `IS EV 為 ${fmtMoney(isMetrics.ev, true)}，但 OOS 跌至 ${fmtMoney(oosMetrics.ev, true)}，參數明顯過度擬合歷史區間。`
+            });
+          } else if (evRatio < 0.55) {
+            flags.push({
+              level: 'warning',
+              title: `IS → OOS 績效衰減 (${(evRatio * 100).toFixed(0)}% 留存率)`,
+              detail: `樣本外期望值明顯低於樣本內（IS ${fmtMoney(isMetrics.ev, true)} → OOS ${fmtMoney(oosMetrics.ev, true)}），需留意市場結構切換風險。`
+            });
+          } else {
+            flags.push({
+              level: 'ok',
+              title: 'IS / OOS 跨週期一致性良好',
+              detail: `IS (PF ${fmtPF(isMetrics.basketPF)}) 與 OOS (PF ${fmtPF(oosMetrics.basketPF)}) 均保持正期望值，策略泛化能力通過驗證。`
+            });
+          }
+        }
+
+        // (f) EOT Distortion Check
+        if (metrics.eotCount > 0 && !state.excludeEOT) {
+          flags.push({
+            level: 'warning',
+            title: `包含 ${metrics.eotCount} 組期末強制平倉 (EOT: ${fmtMoney(metrics.eotNetPnL, true)})`,
+            detail: `回測結束時未平倉單被強制結算，可能會略微拉低淨利或勝率；可於上方勾選「撇除強制平倉」檢視純策略表現。`
+          });
+        }
+
+        return flags;
+      }
+
+      // ------------------------------------------------------------------
+      // 8. SYNTHETIC DEMO DATASET (Kinetix_Master_Grid_v1.02 18M)
+      // ------------------------------------------------------------------
+      function generateDemoDatasets() {
+        // Deterministic pseudo-random generator for reproducible realistic demo
+        let seed = 20261208;
+        function rand() {
+          seed = (seed * 1664525 + 1013904223) % 4294967296;
+          return seed / 4294967296;
+        }
+
+        function createSegment({ startDate, days, count, buyProb, slCount, eotLoss, avgWinBase, seg }) {
+          const baskets = [];
+          const startMs = parseMTDate(startDate);
+          const sessionHours = [14, 15, 16, 17, 18, 19, 20];
+          const slIndices = new Set();
+          if (slCount > 0) slIndices.add(Math.floor(count * 0.58));
+
+          for (let i = 0; i < count; i++) {
+            const dayOffset = Math.floor((i / count) * days);
+            let dt = new Date(startMs + dayOffset * 86400000);
+            // Skip weekends
+            const dow = dt.getUTCDay();
+            if (dow === 0) dt = new Date(dt.getTime() + 86400000);
+            if (dow === 6) dt = new Date(dt.getTime() + 2 * 86400000);
+
+            const hr = sessionHours[Math.floor(rand() * sessionHours.length)];
+            const min = Math.floor(rand() * 55);
+            const openMs = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate(), hr, min, 5);
+
+            const isSL = slIndices.has(i);
+            const isSmallLoss = (!isSL && seg === 'OOS' && i === Math.floor(count * 0.34));
+            const isEOT = (eotLoss < 0 && i === count - 1);
+
+            let layers = 1;
+            let totalLots = 0.01;
+            let holdHours = 0.25 + rand() * 3.8;
+            let netPnL = avgWinBase * (0.55 + rand() * 1.15);
+
+            if (isSL) {
+              layers = 4;
+              totalLots = 0.10;
+              holdHours = 1.65;
+              netPnL = -4.87;
+            } else if (isEOT) {
+              layers = 2;
+              totalLots = 0.03;
+              holdHours = 3.98;
+              netPnL = eotLoss;
+            } else if (isSmallLoss) {
+              layers = 1;
+              totalLots = 0.01;
+              holdHours = 5.58;
+              netPnL = -0.33;
+            } else {
+              const r = rand();
+              if (r > 0.985) {
+                layers = 4; totalLots = 0.10; holdHours = 8 + rand() * 56; netPnL = 0.31 + rand() * 0.60;
+              } else if (r > 0.96) {
+                layers = 3; totalLots = 0.06; holdHours = 6 + rand() * 38; netPnL = 0.17 + rand() * 0.22;
+              } else if (r > 0.85) {
+                layers = 2; totalLots = 0.03; holdHours = 1.5 + rand() * 16; netPnL = 0.08 + rand() * 0.11;
+              }
+            }
+
+            const side = isSL ? 'BUY' : (rand() < buyProb ? 'BUY' : 'SELL');
+            const closeMs = openMs + Math.round(holdHours * 3600000);
+            const swap = holdHours > 12 ? -0.01 * layers : 0;
+
+            baskets.push({
+              id: i + 1,
+              side,
+              layers,
+              totalLots: Number(totalLots.toFixed(2)),
+              baseLot: 0.01,
+              openTime: openMs,
+              closeTime: closeMs,
+              entryHour: hr,
+              holdHours: Number(holdHours.toFixed(2)),
+              grossProfit: Number((netPnL - swap).toFixed(2)),
+              comm: 0,
+              swap: Number(swap.toFixed(2)),
+              netPnL: Number(netPnL.toFixed(2)),
+              isEOT,
+              platform: 'MT5',
+              segment: seg
+            });
+          }
+          return baskets;
+        }
+
+        const isData = {
+          meta: {
+            platform: 'MT5',
+            filename: 'Demo_KMG_v1.02_IS_2025-2026.html',
+            eaName: 'Kinetix_Master_Grid_v1.02',
+            symbol: 'XAUUSD.sc',
+            period: 'M30 (2025.06.01 - 2026.05.31)',
+            initialDeposit: 10000,
+            quality: '90% real ticks',
+            maxEqDD: 5.67,
+            maxEqDDPct: 0.06,
+            maxBalDD: 4.92,
+            maxBalDDPct: 0.05,
+            nativePF: 1.92,
+            nativeSharpe: 6.05,
+            nativeRF: 2.14
+          },
+          baskets: createSegment({
+            startDate: '2025.06.03 14:30:00',
+            days: 360,
+            count: 271,
+            buyProb: 0.71,
+            slCount: 1,
+            eotLoss: -0.29,
+            avgWinBase: 0.044,
+            seg: 'IS'
+          })
+        };
+
+        const oosData = {
+          meta: {
+            platform: 'MT5',
+            filename: 'Demo_KMG_v1.02_OOS_2026H2.html',
+            eaName: 'Kinetix_Master_Grid_v1.02',
+            symbol: 'XAUUSD.sc',
+            period: 'M30 (2026.06.01 - 2026.12.07)',
+            initialDeposit: 10000,
+            quality: '100% real ticks',
+            maxEqDD: 4.40,
+            maxEqDDPct: 0.04,
+            maxBalDD: 1.19,
+            maxBalDDPct: 0.01,
+            nativePF: 2.77,
+            nativeSharpe: 10.87,
+            nativeRF: 1.77
+          },
+          baskets: createSegment({
+            startDate: '2026.06.02 14:30:00',
+            days: 185,
+            count: 151,
+            buyProb: 0.21,
+            slCount: 0,
+            eotLoss: 0,
+            avgWinBase: 0.042,
+            seg: 'OOS'
+          })
+        };
+
+        return { isData, oosData };
+      }
+
+      // ------------------------------------------------------------------
+      // 9. ACTIVE DATASET RESOLVER & MASTER RENDER PIPELINE
+      // ------------------------------------------------------------------
+      function getActiveDatasetAndMetrics() {
+        const stitched = buildStitchedDataset(state.isData, state.oosData);
+        const opts = {
+          excludeEOT: state.excludeEOT,
+          frictionPerLot: state.frictionPerLot,
+          simFullSL: state.simFullSL
+        };
+
+        const isMetrics = state.isData ? computeMetrics(state.isData, opts) : null;
+        const oosMetrics = state.oosData ? computeMetrics(state.oosData, opts) : null;
+        const stitchedMetrics = stitched ? computeMetrics(stitched, opts) : null;
+
+        let activeMetrics = null;
+        if (state.activeScope === 'is' && isMetrics) activeMetrics = isMetrics;
+        else if (state.activeScope === 'oos' && oosMetrics) activeMetrics = oosMetrics;
+        else if (state.activeScope === 'stitched' && stitchedMetrics) activeMetrics = stitchedMetrics;
+        else if (state.activeScope === 'compare') activeMetrics = stitchedMetrics || isMetrics || oosMetrics;
+        else activeMetrics = stitchedMetrics || isMetrics || oosMetrics;
+
+        return { isMetrics, oosMetrics, stitchedMetrics, activeMetrics };
+      }
+
+      function renderAll() {
+        const hasAny = !!(state.isData || state.oosData);
+        document.getElementById('btn-save-lib').disabled = !hasAny;
+        document.getElementById('btn-export-md').disabled = !hasAny;
+
+        // Scope bar visibility
+        const scopeBar = document.getElementById('scope-bar');
+        scopeBar.classList.toggle('hidden', !hasAny);
+
+        // Update scope buttons state
+        document.querySelectorAll('.scope-btn').forEach(btn => {
+          const sc = btn.dataset.scope;
+          let enabled = false;
+          if (sc === 'is') enabled = !!state.isData;
+          if (sc === 'oos') enabled = !!state.oosData;
+          if (sc === 'stitched' || sc === 'compare') enabled = !!(state.isData && state.oosData);
+          btn.disabled = !enabled;
+          btn.classList.toggle('opacity-35', !enabled);
+          btn.classList.toggle('cursor-not-allowed', !enabled);
+          const isActive = (state.activeScope === sc && enabled);
+          btn.classList.toggle('bg-cyan-600/30', isActive);
+          btn.classList.toggle('border-cyan-400', isActive);
+          btn.classList.toggle('text-cyan-200', isActive);
+        });
+
+        // Show/hide empty state for report-dependent tabs (1, 2, 3)
+        const reportTabs = ['tab-core', 'tab-dist', 'tab-session'];
+        const isReportTab = reportTabs.includes(state.activeTab);
+        document.getElementById('empty-state').classList.toggle('hidden', hasAny || !isReportTab);
+
+        document.querySelectorAll('.tab-panel').forEach(panel => {
+          if (panel.id === state.activeTab) {
+            if (isReportTab && !hasAny) panel.classList.add('hidden');
+            else panel.classList.remove('hidden');
+          } else {
+            panel.classList.add('hidden');
+          }
+        });
+
+        if (hasAny) {
+          const bundle = getActiveDatasetAndMetrics();
+          const m = bundle.activeMetrics;
+
+          // Update top meta pills
+          document.getElementById('active-meta-pills').innerHTML = `
+            <span class="text-slate-400">平台:</span> ${platformBadgeHtml(m.meta.platform)}
+            <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">${escapeHtml(m.meta.eaName)}</span>
+            <span class="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono">${escapeHtml(m.meta.symbol)}</span>
+          `;
+
+          if (state.activeTab === 'tab-core') renderTabCore(bundle);
+          if (state.activeTab === 'tab-dist') renderTabDist(m);
+          if (state.activeTab === 'tab-session') renderTabSession(m);
+        }
+
+        if (state.activeTab === 'tab-library') renderTabLibrary();
+        if (state.activeTab === 'tab-capital') renderCapitalTable();
+      }
+
+      // ------------------------------------------------------------------
+      // TAB 1 RENDERER: CORE EXPECTANCY, RISK & RED FLAGS
+      // ------------------------------------------------------------------
+      function renderTabCore({ isMetrics, oosMetrics, stitchedMetrics, activeMetrics: m }) {
+        // Metadata strip
+        document.getElementById('core-meta-strip').innerHTML = `
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-400">平台:</span>
+              ${platformBadgeHtml(m.meta.platform)}
+            </div>
+            <div class="h-4 w-px bg-slate-700 hidden sm:block"></div>
+            <div>
+              <span class="text-xs text-slate-400">EA:</span>
+              <span class="text-sm font-bold text-white ml-1">${escapeHtml(m.meta.eaName)}</span>
+            </div>
+            <div class="h-4 w-px bg-slate-700 hidden sm:block"></div>
+            <div class="text-xs"><span class="text-slate-400">品種:</span> <span class="num text-cyan-300 font-semibold">${escapeHtml(m.meta.symbol)}</span></div>
+            <div class="text-xs"><span class="text-slate-400">區間:</span> <span class="num text-slate-200">${escapeHtml(m.meta.period)}</span></div>
+            <div class="text-xs"><span class="text-slate-400">品質:</span> <span class="num text-emerald-300">${escapeHtml(m.meta.quality)}</span></div>
+          </div>
+          <div class="text-xs text-slate-400 num">Base Lot: <span class="text-white font-semibold">${m.baseLot.toFixed(2)}</span> | Max Basket: <span class="text-amber-300 font-semibold">${m.maxBasketLots.toFixed(2)}</span></div>
+        `;
+
+        // Grade badge color
+        const gradeStyle = {
+          'Very Good': 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+          'Good': 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+          'Fair': 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+          'Poor': 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+        }[m.evGrade] || 'bg-slate-800 text-slate-300';
+
+        // KPI Cards
+        document.getElementById('core-kpi-grid').innerHTML = `
+          <div class="bg-[#111827] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[11px] text-slate-400">Total Net Profit (淨利)</div>
+            <div class="num text-xl font-bold mt-1 ${m.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtMoney(m.netProfit, true)}</div>
+            <div class="text-[11px] text-slate-500 num mt-1">${m.totalBaskets} Baskets / ${m.totalTrades} Trades</div>
+          </div>
+          <div class="bg-[#111827] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[11px] text-slate-400 flex items-center justify-between">
+              <span>Expectancy (EV)</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] border ${gradeStyle}">${m.evGrade}</span>
+            </div>
+            <div class="num text-xl font-bold mt-1 ${m.ev >= 0 ? 'text-cyan-300' : 'text-rose-400'}">${fmtMoney(m.ev, true)}</div>
+            <div class="text-[11px] text-slate-500 num mt-1">Win Rate ${m.winRate.toFixed(2)}% (BE ${m.breakevenWR.toFixed(1)}%)</div>
+          </div>
+          <div class="bg-[#111827] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[11px] text-slate-400">Basket Profit Factor</div>
+            <div class="num text-xl font-bold mt-1 ${m.basketPF >= 1.5 ? 'text-emerald-400' : (m.basketPF >= 1.2 ? 'text-amber-300' : 'text-rose-400')}">${fmtPF(m.basketPF)}</div>
+            <div class="text-[11px] text-slate-500 num mt-1">Native PF: ${m.meta.nativePF > 0 ? m.meta.nativePF.toFixed(2) : 'N/A'}</div>
+          </div>
+          <div class="bg-[#111827] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[11px] text-slate-400">SQN (System Quality)</div>
+            <div class="num text-xl font-bold mt-1 ${m.sqn >= 2.0 ? 'text-cyan-300' : 'text-amber-300'}">${m.sqn.toFixed(2)}</div>
+            <div class="text-[11px] text-slate-500 mt-1">${m.sqnRating}</div>
+          </div>
+          <div class="bg-[#111827] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[11px] text-slate-400">Max Equity Drawdown</div>
+            <div class="num text-xl font-bold mt-1 text-amber-300">${fmtMoney(m.maxEqDD)}</div>
+            <div class="text-[11px] text-slate-500 num mt-1">${m.maxEqDDPct.toFixed(2)}% | Worst SL: ${fmtMoney(m.worstLoss)}</div>
+          </div>
+          <div class="bg-[#111827] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[11px] text-slate-400">Recovery Factor (RF)</div>
+            <div class="num text-xl font-bold mt-1 ${m.recoveryFactor >= 2.0 ? 'text-emerald-400' : (m.recoveryFactor >= 1.0 ? 'text-cyan-300' : 'text-rose-400')}">${m.recoveryFactor.toFixed(2)}</div>
+            <div class="text-[11px] text-slate-500 num mt-1">1/4 Kelly: ${Math.max(0, m.kellyQuarter).toFixed(1)}%</div>
+          </div>
+        `;
+
+        // Red Flags Panel
+        const flags = evaluateRedFlags(m, isMetrics, oosMetrics);
+        document.getElementById('red-flags-list').innerHTML = flags.map(f => {
+          const style = f.level === 'critical'
+            ? 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+            : (f.level === 'warning' ? 'bg-amber-950/40 border-amber-500/40 text-amber-200' : 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200');
+          const tag = f.level === 'critical' ? 'RED FLAG' : (f.level === 'warning' ? 'CAUTION' : 'PASS');
+          return `
+            <div class="p-2.5 rounded-lg border ${style} text-xs">
+              <div class="font-semibold flex items-center justify-between gap-2">
+                <span>${escapeHtml(f.title)}</span>
+                <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-black/30">${tag}</span>
+              </div>
+              <p class="text-[11px] opacity-85 mt-1 leading-relaxed">${escapeHtml(f.detail)}</p>
+            </div>
+          `;
+        }).join('');
+
+        // Equity Curve Chart
+        destroyChart('equity');
+        const eqCtx = document.getElementById('chart-equity').getContext('2d');
+        const labels = m.equityCurve.map((p, idx) => idx % Math.max(1, Math.floor(m.equityCurve.length / 10)) === 0 ? p.label : '');
+        const isPointColors = m.equityCurve.map(p => p.isLoss ? '#f43f5e' : (p.segment === 'OOS' ? '#10b981' : '#22d3ee'));
+        const isPointRadii = m.equityCurve.map(p => p.isLoss ? 4.5 : 0);
+
+        document.getElementById('equity-chart-note').textContent =
+          `Friction: $${state.frictionPerLot.toFixed(2)}/lot | 總摩擦扣除: ${fmtMoney(m.totalLotsTraded * state.frictionPerLot)}`;
+
+        state.charts.equity = new Chart(eqCtx, {
+          type: 'line',
+          data: {
+            labels: m.equityCurve.map(p => `#${p.id} (${p.label})`),
+            datasets: [{
+              label: 'Cumulative Basket Net PnL ($)',
+              data: m.equityCurve.map(p => p.equity),
+              borderWidth: 2,
+              tension: 0.15,
+              fill: true,
+              backgroundColor: 'rgba(34, 211, 238, 0.08)',
+              pointBackgroundColor: isPointColors,
+              pointBorderColor: isPointColors,
+              pointRadius: isPointRadii,
+              pointHoverRadius: 5,
+              segment: {
+                borderColor: ctx => {
+                  const pt = m.equityCurve[ctx.p1DataIndex];
+                  return pt && pt.segment === 'OOS' ? '#10b981' : '#22d3ee';
+                }
+              }
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: '#0f172a',
+                borderColor: '#334155',
+                borderWidth: 1,
+                callbacks: {
+                  label: ctx => {
+                    const pt = m.equityCurve[ctx.dataIndex];
+                    return `累積淨利: ${fmtMoney(pt.equity, true)} | 該組: ${fmtMoney(pt.pnl, true)} [${pt.segment}]`;
+                  }
+                }
+              }
+            },
+            scales: {
+              x: {
+                ticks: { color: '#64748b', maxTicksLimit: 10, font: { family: 'JetBrains Mono', size: 10 } },
+                grid: { color: 'rgba(51,65,85,0.25)' }
+              },
+              y: {
+                ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 }, callback: v => `$${v}` },
+                grid: { color: 'rgba(51,65,85,0.25)' }
+              }
+            }
+          }
+        });
+
+        // Core Comparison Table
+        const cols = [];
+        if (state.activeScope === 'compare' && isMetrics && oosMetrics && stitchedMetrics) {
+          cols.push({ title: 'In-Sample (IS)', d: isMetrics });
+          cols.push({ title: 'Out-of-Sample (OOS)', d: oosMetrics });
+          cols.push({ title: 'Stitched 合併全期', d: stitchedMetrics });
+        } else {
+          const titleMap = { is: 'In-Sample (IS)', oos: 'Out-of-Sample (OOS)', stitched: 'Stitched 合併全期' };
+          cols.push({ title: titleMap[state.activeScope] || 'Active Dataset', d: m });
+        }
+
+        const rowsDef = [
+          { label: '交易平台 (Platform)', fn: d => platformBadgeHtml(d.meta.platform) },
+          { label: 'Total Baskets / Trades', fn: d => `<span class="num">${d.totalBaskets} Baskets (${d.totalTrades} Trades)</span>` },
+          { label: 'Total Net Profit (扣摩擦後)', fn: d => `<span class="num font-bold ${d.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtMoney(d.netProfit, true)}</span>` },
+          { label: '原始報表 Net Profit / PF', fn: d => `<span class="num text-slate-300">${fmtMoney(d.rawNetProfit, true)} / PF ${fmtPF(d.rawBasketPF)}</span>` },
+          { label: 'Basket Win Rate (勝/和/負)', fn: d => `<span class="num">${d.winRate.toFixed(2)}% (${d.wins}勝 / ${d.breakevens}和 / ${d.losses}負)</span>` },
+          { label: 'Breakeven WR / Payoff Ratio', fn: d => `<span class="num">${d.breakevenWR.toFixed(2)}% / ${fmtPF(d.payoffRatio)}</span>` },
+          { label: 'Avg Win / Avg Loss', fn: d => `<span class="num text-emerald-300">${fmtMoney(d.avgWin)}</span> / <span class="num text-rose-300">${fmtMoney(d.avgLoss)}</span>` },
+          { label: 'Mathematical Expectancy (EV)', fn: d => `<span class="num font-semibold ${d.ev >= 0 ? 'text-cyan-300' : 'text-rose-400'}">${fmtMoney(d.ev, true)}</span> <span class="text-[10px] text-slate-400">(${d.evGrade})</span>` },
+          { label: 'Basket PF / Native PF', fn: d => `<span class="num font-semibold text-white">${fmtPF(d.basketPF)}</span> / <span class="num text-slate-400">${d.meta.nativePF > 0 ? d.meta.nativePF.toFixed(2) : 'N/A'}</span>` },
+          { label: 'SQN (System Quality Number)', fn: d => `<span class="num">${d.sqn.toFixed(2)}</span> <span class="text-slate-400">(${d.sqnRating})</span>` },
+          { label: 'Kelly Criterion (f* / 1/4 Kelly)', fn: d => `<span class="num">${d.kellyFull.toFixed(1)}% / <strong class="text-cyan-300">${d.kellyQuarter.toFixed(1)}%</strong></span>` },
+          { label: 'Max Equity Drawdown ($ / %)', fn: d => `<span class="num text-amber-300 font-semibold">${fmtMoney(d.maxEqDD)} (${d.maxEqDDPct.toFixed(2)}%)</span>` },
+          { label: 'Recovery Factor (RF)', fn: d => `<span class="num font-semibold">${d.recoveryFactor.toFixed(2)}</span>` },
+          { label: 'Full SL 回本所需 (活躍日 / 市場日)', fn: d => `<span class="num">${d.fullSlRecActive ? d.fullSlRecActive.toFixed(1) + '日' : 'N/A'} / ${d.fullSlRecMarket ? d.fullSlRecMarket.toFixed(1) + '日' : 'N/A'}</span>` }
+        ];
+
+        document.getElementById('table-core-summary').innerHTML = `
+          <thead>
+            <tr class="border-b border-slate-700 text-slate-400">
+              <th class="py-2.5 px-3 font-medium">核心量化指標</th>
+              ${cols.map(c => `<th class="py-2.5 px-3 font-medium text-right">${c.title}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/70">
+            ${rowsDef.map(r => `
+              <tr class="hover:bg-slate-800/35">
+                <td class="py-2 px-3 text-slate-300">${r.label}</td>
+                ${cols.map(c => `<td class="py-2 px-3 text-right">${r.fn(c.d)}</td>`).join('')}
+              </tr>
+            `).join('')}
+          </tbody>
+        `;
+
+        // Buy vs Sell Table
+        const bsRows = [m.buyStats, m.sellStats];
+        document.getElementById('table-buysell').innerHTML = `
+          <thead>
+            <tr class="border-b border-slate-700 text-slate-400">
+              <th class="py-2 px-2">方向</th>
+              <th class="py-2 px-2 text-right">Baskets</th>
+              <th class="py-2 px-2 text-right">勝率</th>
+              <th class="py-2 px-2 text-right">總淨盈虧</th>
+              <th class="py-2 px-2 text-right">均盈虧 (EV)</th>
+              <th class="py-2 px-2 text-right">PF</th>
+              <th class="py-2 px-2 text-right">均持倉</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/70 num">
+            ${bsRows.map(s => `
+              <tr class="hover:bg-slate-800/35">
+                <td class="py-2 px-2 font-sans font-semibold ${s.label === 'BUY' ? 'text-cyan-300' : 'text-rose-300'}">${s.label}</td>
+                <td class="py-2 px-2 text-right">${s.count} (${s.share.toFixed(1)}%)</td>
+                <td class="py-2 px-2 text-right">${s.winRate.toFixed(1)}%</td>
+                <td class="py-2 px-2 text-right font-semibold ${s.netPnL >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtMoney(s.netPnL, true)}</td>
+                <td class="py-2 px-2 text-right">${fmtMoney(s.avgPnL, true)}</td>
+                <td class="py-2 px-2 text-right">${fmtPF(s.pf)}</td>
+                <td class="py-2 px-2 text-right text-slate-300">${fmtHours(s.avgHold)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        `;
+
+        // Monthly Table
+        const greenMonths = m.monthly.filter(x => x.netPnL >= 0).length;
+        document.getElementById('monthly-green-ratio').textContent = `收綠月份: ${greenMonths} / ${m.monthly.length}`;
+        document.getElementById('table-monthly').innerHTML = `
+          <thead class="sticky top-0 bg-[#111827]">
+            <tr class="border-b border-slate-700 text-slate-400">
+              <th class="py-2 px-2">月份</th>
+              <th class="py-2 px-2 text-right">Baskets</th>
+              <th class="py-2 px-2 text-right">勝 / 負</th>
+              <th class="py-2 px-2 text-right">月淨盈虧</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/70 num">
+            ${m.monthly.map(mo => `
+              <tr class="hover:bg-slate-800/35">
+                <td class="py-1.5 px-2 text-slate-300">${mo.month}</td>
+                <td class="py-1.5 px-2 text-right">${mo.baskets}</td>
+                <td class="py-1.5 px-2 text-right">${mo.wins} / <span class="${mo.losses > 0 ? 'text-rose-400' : 'text-slate-500'}">${mo.losses}</span></td>
+                <td class="py-1.5 px-2 text-right font-semibold ${mo.netPnL >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtMoney(mo.netPnL, true)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        `;
+      }
+
+      // ------------------------------------------------------------------
+      // TAB 2 RENDERER: HOLDING TIME & SINGLE VS BASKET DISTRIBUTION
+      // ------------------------------------------------------------------
+      function renderTabDist(m) {
+        const s = m.singleStats;
+        const b = m.batchStats;
+
+        // Hero Cards
+        document.getElementById('dist-hero-cards').innerHTML = `
+          <div class="bg-[#111827] border border-cyan-500/30 rounded-xl p-4">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-cyan-300">Single Order (Layer 1 單張首單)</span>
+              <span class="num text-xs px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-200">${s.share.toFixed(1)}% 佔比</span>
+            </div>
+            <div class="grid grid-cols-3 gap-3 mt-3">
+              <div><div class="text-[11px] text-slate-400">總淨利 / 勝率</div><div class="num text-base font-bold text-emerald-400">${fmtMoney(s.netPnL, true)}</div><div class="num text-[11px] text-slate-400">${s.winRate.toFixed(1)}% (${s.count}組)</div></div>
+              <div><div class="text-[11px] text-slate-400">平均 / 中位持倉</div><div class="num text-base font-bold text-white">${fmtHours(s.avgHold)}</div><div class="num text-[11px] text-slate-400">中位 ${fmtHours(s.medianHold)}</div></div>
+              <div><div class="text-[11px] text-slate-400">最長持倉時間</div><div class="num text-base font-bold text-amber-300">${fmtHours(s.maxHold)}</div><div class="num text-[11px] text-slate-400">EV ${fmtMoney(s.avgPnL, true)}</div></div>
+            </div>
+          </div>
+          <div class="bg-[#111827] border border-emerald-500/30 rounded-xl p-4">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-emerald-300">Basket / Batch Order (Layer 2+ 加倉組合)</span>
+              <span class="num text-xs px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-200">${b.share.toFixed(1)}% 佔比</span>
+            </div>
+            <div class="grid grid-cols-3 gap-3 mt-3">
+              <div><div class="text-[11px] text-slate-400">總淨利 / 勝率</div><div class="num text-base font-bold ${b.netPnL >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtMoney(b.netPnL, true)}</div><div class="num text-[11px] text-slate-400">${b.winRate.toFixed(1)}% (${b.count}組)</div></div>
+              <div><div class="text-[11px] text-slate-400">平均 / 中位持倉</div><div class="num text-base font-bold text-white">${fmtHours(b.avgHold)}</div><div class="num text-[11px] text-slate-400">中位 ${fmtHours(b.medianHold)}</div></div>
+              <div><div class="text-[11px] text-slate-400">最長持倉時間</div><div class="num text-base font-bold text-amber-300">${fmtHours(b.maxHold)}</div><div class="num text-[11px] text-slate-400">EV ${fmtMoney(b.avgPnL, true)}</div></div>
+            </div>
+          </div>
+        `;
+
+        // Helper for distribution tables
+        function buildDistTable(groups) {
+          return `
+            <thead>
+              <tr class="border-b border-slate-700 text-slate-400">
+                <th class="py-2 px-3">組合類別</th>
+                <th class="py-2 px-3 text-right">Basket 數目</th>
+                <th class="py-2 px-3 text-right">佔比 (%)</th>
+                <th class="py-2 px-3 text-right">勝率 (%)</th>
+                <th class="py-2 px-3 text-right">總淨盈虧 ($)</th>
+                <th class="py-2 px-3 text-right">均盈虧 ($/組)</th>
+                <th class="py-2 px-3 text-right">平均持倉</th>
+                <th class="py-2 px-3 text-right">中位持倉</th>
+                <th class="py-2 px-3 text-right">最長持倉</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70 num">
+              ${groups.map(g => `
+                <tr class="hover:bg-slate-800/35">
+                  <td class="py-2 px-3 font-sans font-medium text-slate-200">${escapeHtml(g.label)}</td>
+                  <td class="py-2 px-3 text-right">${g.count}</td>
+                  <td class="py-2 px-3 text-right text-slate-400">${g.share.toFixed(1)}%</td>
+                  <td class="py-2 px-3 text-right">${g.winRate.toFixed(1)}%</td>
+                  <td class="py-2 px-3 text-right font-semibold ${g.netPnL >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtMoney(g.netPnL, true)}</td>
+                  <td class="py-2 px-3 text-right ${g.avgPnL >= 0 ? 'text-cyan-300' : 'text-rose-300'}">${fmtMoney(g.avgPnL, true)}</td>
+                  <td class="py-2 px-3 text-right text-white">${fmtHours(g.avgHold)}</td>
+                  <td class="py-2 px-3 text-right text-slate-300">${fmtHours(g.medianHold)}</td>
+                  <td class="py-2 px-3 text-right text-amber-300">${fmtHours(g.maxHold)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          `;
+        }
+
+        document.getElementById('table-single-vs-batch').innerHTML = buildDistTable([s, b]);
+        document.getElementById('table-layers').innerHTML = buildDistTable(m.layerGroups);
+
+        // Chart 1: Layer Net PnL & Count
+        destroyChart('layerPnl');
+        const ctx1 = document.getElementById('chart-layer-pnl').getContext('2d');
+        state.charts.layerPnl = new Chart(ctx1, {
+          type: 'bar',
+          data: {
+            labels: m.layerGroups.map(g => g.label.split(' ')[0] + ' ' + g.label.split(' ')[1]),
+            datasets: [
+              {
+                label: '總淨盈虧 ($)',
+                data: m.layerGroups.map(g => Number(g.netPnL.toFixed(2))),
+                backgroundColor: m.layerGroups.map(g => g.netPnL >= 0 ? 'rgba(16, 185, 129, 0.75)' : 'rgba(244, 63, 94, 0.8)'),
+                borderRadius: 5,
+                yAxisID: 'y'
+              },
+              {
+                type: 'line',
+                label: 'Basket 數目',
+                data: m.layerGroups.map(g => g.count),
+                borderColor: '#38bdf8',
+                backgroundColor: '#38bdf8',
+                borderWidth: 2,
+                tension: 0.2,
+                yAxisID: 'y1'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+            scales: {
+              x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { display: false } },
+              y: { position: 'left', ticks: { color: '#94a3b8', callback: v => `$${v}` }, grid: { color: 'rgba(51,65,85,0.25)' } },
+              y1: { position: 'right', ticks: { color: '#38bdf8' }, grid: { display: false } }
+            }
+          }
+        });
+
+        // Chart 2: Holding Time Comparison (Avg, Median, Max)
+        destroyChart('holdingTime');
+        const ctx2 = document.getElementById('chart-holding-time').getContext('2d');
+        state.charts.holdingTime = new Chart(ctx2, {
+          type: 'bar',
+          data: {
+            labels: m.layerGroups.map(g => g.label.split(' ')[0] + ' ' + g.label.split(' ')[1]),
+            datasets: [
+              { label: '平均持倉 (h)', data: m.layerGroups.map(g => Number(g.avgHold.toFixed(2))), backgroundColor: 'rgba(34, 211, 238, 0.8)', borderRadius: 4 },
+              { label: '中位持倉 (h)', data: m.layerGroups.map(g => Number(g.medianHold.toFixed(2))), backgroundColor: 'rgba(16, 185, 129, 0.75)', borderRadius: 4 },
+              { label: '最長持倉 (h)', data: m.layerGroups.map(g => Number(g.maxHold.toFixed(2))), backgroundColor: 'rgba(245, 158, 11, 0.7)', borderRadius: 4 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+            scales: {
+              x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { display: false } },
+              y: { ticks: { color: '#94a3b8', callback: v => `${v}h` }, grid: { color: 'rgba(51,65,85,0.25)' } }
+            }
+          }
+        });
+
+        // Losing Baskets Table
+        document.getElementById('losing-baskets-count').textContent = `共 ${m.losingBaskets.length} 組虧損`;
+        if (m.losingBaskets.length === 0) {
+          document.getElementById('table-losing-baskets').innerHTML = `<tr><td class="py-6 text-center text-emerald-400">本區間錄得 0 組虧損 Basket（100% 勝率）</td></tr>`;
+        } else {
+          document.getElementById('table-losing-baskets').innerHTML = `
+            <thead class="sticky top-0 bg-[#111827]">
+              <tr class="border-b border-slate-700 text-slate-400">
+                <th class="py-2 px-2">Basket #</th>
+                <th class="py-2 px-2">平台</th>
+                <th class="py-2 px-2">方向</th>
+                <th class="py-2 px-2 text-right">層數</th>
+                <th class="py-2 px-2 text-right">總手數</th>
+                <th class="py-2 px-2">開倉時間</th>
+                <th class="py-2 px-2">平倉時間</th>
+                <th class="py-2 px-2 text-right">持倉 (h)</th>
+                <th class="py-2 px-2 text-right">淨虧損 ($)</th>
+                <th class="py-2 px-2 text-center">類型</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70 num">
+              ${m.losingBaskets.map(lb => `
+                <tr class="hover:bg-rose-950/20">
+                  <td class="py-2 px-2 text-slate-400">#${lb.id}</td>
+                  <td class="py-2 px-2">${platformBadgeHtml(lb.platform)}</td>
+                  <td class="py-2 px-2 font-sans font-semibold ${lb.side === 'BUY' ? 'text-cyan-300' : 'text-rose-300'}">${lb.side}</td>
+                  <td class="py-2 px-2 text-right ${lb.layers >= 5 ? 'text-rose-400 font-bold' : ''}">${lb.layers}</td>
+                  <td class="py-2 px-2 text-right">${lb.totalLots.toFixed(2)}</td>
+                  <td class="py-2 px-2 text-slate-300">${fmtEpoch(lb.openTime)}</td>
+                  <td class="py-2 px-2 text-slate-300">${fmtEpoch(lb.closeTime)}</td>
+                  <td class="py-2 px-2 text-right text-amber-300">${fmtHours(lb.holdHours)}</td>
+                  <td class="py-2 px-2 text-right font-bold text-rose-400">${fmtMoney(lb.adjNet, true)}</td>
+                  <td class="py-2 px-2 text-center font-sans">
+                    ${lb.isEOT ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300">EOT 強制</span>' : '<span class="px-1.5 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-300">策略止損</span>'}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          `;
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // TAB 3 RENDERER: RECOMMENDED TRADING SESSION & SL RECOVERY
+      // ------------------------------------------------------------------
+      function renderTabSession(m) {
+        const offset = state.hktOffset;
+        const fmtHr = (h) => `${String(h % 24).padStart(2, '0')}:00`;
+        const fmtWin = (start, end, off) => `${fmtHr((start + off + 24) % 24)} – ${fmtHr((end + off + 24) % 24)}`;
+
+        document.getElementById('session-tz-badge').textContent = offset === 0 ? 'Server Time (+0h)' : `Server +${offset}h = HKT`;
+
+        const b6 = m.best6h;
+        const b8 = m.best8h;
+        const dangerStr = m.dangerHours.length > 0
+          ? m.dangerHours.map(d => `<span class="inline-block px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 num mr-1 mb-1">${fmtHr(d.hour)} (HKT ${fmtHr(d.hour + offset)}) ${fmtMoney(d.netPnL, true)}</span>`).join('')
+          : '<span class="text-emerald-400">全時段未見負期望值高危小時</span>';
+
+        document.getElementById('recommended-session-body').innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="bg-[#0d1526] border border-emerald-500/30 rounded-lg p-3">
+              <div class="text-[11px] text-emerald-400 font-semibold">最佳 6 小時黃金窗口 (推薦實盤)</div>
+              <div class="num text-base font-bold text-white mt-1">Server ${fmtWin(b6.start, b6.end, 0)}</div>
+              <div class="num text-xs text-cyan-300 mt-0.5">香港時間 HKT ${fmtWin(b6.start, b6.end, offset)}</div>
+              <div class="num text-[11px] text-slate-400 mt-1.5">貢獻 ${fmtMoney(b6.netPnL, true)} · ${b6.baskets} Baskets · SL ${b6.slHits} 次</div>
+            </div>
+            <div class="bg-[#0d1526] border border-cyan-500/30 rounded-lg p-3">
+              <div class="text-[11px] text-cyan-400 font-semibold">最佳 8 小時延伸窗口</div>
+              <div class="num text-base font-bold text-white mt-1">Server ${fmtWin(b8.start, b8.end, 0)}</div>
+              <div class="num text-xs text-cyan-300 mt-0.5">香港時間 HKT ${fmtWin(b8.start, b8.end, offset)}</div>
+              <div class="num text-[11px] text-slate-400 mt-1.5">貢獻 ${fmtMoney(b8.netPnL, true)} · ${b8.baskets} Baskets · SL ${b8.slHits} 次</div>
+            </div>
+          </div>
+          <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-3">
+            <div class="text-[11px] text-slate-400 mb-1">模擬只開「最佳 6 小時窗口」績效對比</div>
+            <div class="flex flex-wrap gap-4 num text-xs">
+              <span>淨利: <strong class="text-emerald-400">${fmtMoney(m.sim6hStats.netPnL, true)}</strong> <span class="text-slate-500">(原 ${fmtMoney(m.netProfit, true)})</span></span>
+              <span>勝率: <strong class="text-cyan-300">${m.sim6hStats.winRate.toFixed(2)}%</strong></span>
+              <span>PF: <strong class="text-white">${fmtPF(m.sim6hStats.pf)}</strong></span>
+            </div>
+          </div>
+          <div>
+            <div class="text-[11px] text-rose-300 font-semibold mb-1.5">高危避開時段 (Danger Hours to Block):</div>
+            <div>${dangerStr}</div>
+          </div>
+        `;
+
+        // SL Recovery Body
+        document.getElementById('sl-recovery-body').innerHTML = `
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">活躍交易日 (Active Days)</div>
+              <div class="num text-lg font-bold text-white mt-0.5">${m.activeDays} 日</div>
+              <div class="num text-[11px] text-emerald-400 mt-0.5">日均 ${fmtMoney(m.avgDailyActive, true)} / 活躍日</div>
+            </div>
+            <div class="bg-[#0d1526] border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">估算市場交易日 (252日/年)</div>
+              <div class="num text-lg font-bold text-white mt-0.5">${m.marketDays} 日</div>
+              <div class="num text-[11px] text-cyan-300 mt-0.5">日均 ${fmtMoney(m.avgDailyMarket, true)} / 市場日</div>
+            </div>
+          </div>
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-700 text-slate-400">
+                <th class="py-2 px-2">止損情景</th>
+                <th class="py-2 px-2 text-right">止損額 ($)</th>
+                <th class="py-2 px-2 text-right">回本活躍日</th>
+                <th class="py-2 px-2 text-right">回本市場日</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70 num">
+              <tr>
+                <td class="py-2 px-2 font-sans text-slate-300">實測平均虧損單 (Actual Avg Loss)</td>
+                <td class="py-2 px-2 text-right text-rose-300">${m.losses > 0 ? fmtMoney(m.avgLoss) : '0 次虧損'}</td>
+                <td class="py-2 px-2 text-right">${m.actualAvgLossRecActive ? m.actualAvgLossRecActive.toFixed(1) + ' 日' : 'N/A'}</td>
+                <td class="py-2 px-2 text-right">${m.actualAvgLossRecMarket ? m.actualAvgLossRecMarket.toFixed(1) + ' 日' : 'N/A'}</td>
+              </tr>
+              <tr class="bg-rose-950/15">
+                <td class="py-2 px-2 font-sans font-semibold text-rose-200">模擬滿額止損 (Full SL Stress)</td>
+                <td class="py-2 px-2 text-right font-bold text-rose-400">-${fmtMoney(m.effFullSL)}</td>
+                <td class="py-2 px-2 text-right font-semibold text-amber-300">${m.fullSlRecActive ? m.fullSlRecActive.toFixed(1) + ' 日' : '無法回本'}</td>
+                <td class="py-2 px-2 text-right font-bold text-amber-300">${m.fullSlRecMarket ? m.fullSlRecMarket.toFixed(1) + ' 日' : '無法回本'}</td>
+              </tr>
+            </tbody>
+          </table>
+        `;
+
+        // Hourly Combo Chart
+        destroyChart('hourly');
+        const hCtx = document.getElementById('chart-hourly').getContext('2d');
+        state.charts.hourly = new Chart(hCtx, {
+          type: 'bar',
+          data: {
+            labels: m.hourly.map(h => `${fmtHr(h.hour)}`),
+            datasets: [
+              {
+                label: '時段淨盈虧 ($)',
+                data: m.hourly.map(h => Number(h.netPnL.toFixed(2))),
+                backgroundColor: m.hourly.map(h => h.netPnL >= 0 ? 'rgba(16, 185, 129, 0.78)' : 'rgba(244, 63, 94, 0.85)'),
+                borderRadius: 4,
+                yAxisID: 'y'
+              },
+              {
+                type: 'line',
+                label: '開單數 (Baskets)',
+                data: m.hourly.map(h => h.baskets),
+                borderColor: '#f59e0b',
+                backgroundColor: '#f59e0b',
+                borderWidth: 2,
+                pointRadius: 2.5,
+                tension: 0.25,
+                yAxisID: 'y1'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+            scales: {
+              x: { ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 } }, grid: { display: false } },
+              y: { position: 'left', ticks: { color: '#94a3b8', callback: v => `$${v}` }, grid: { color: 'rgba(51,65,85,0.25)' } },
+              y1: { position: 'right', ticks: { color: '#f59e0b' }, grid: { display: false } }
+            }
+          }
+        });
+
+        // 24-Hour Table
+        document.getElementById('table-hourly').innerHTML = `
+          <thead>
+            <tr class="border-b border-slate-700 text-slate-400">
+              <th class="py-2 px-2">Server 時段</th>
+              <th class="py-2 px-2">香港時間 (HKT)</th>
+              <th class="py-2 px-2 text-right">Baskets</th>
+              <th class="py-2 px-2 text-right">勝率</th>
+              <th class="py-2 px-2 text-right">淨盈虧 ($)</th>
+              <th class="py-2 px-2 text-right">EV / 組</th>
+              <th class="py-2 px-2 text-right">均持倉</th>
+              <th class="py-2 px-2 text-right">最高層數</th>
+              <th class="py-2 px-2 text-right">SL 次數</th>
+              <th class="py-2 px-2 text-center">時段建議</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/70 num">
+            ${m.hourly.map(h => {
+              const hktHr = (h.hour + offset + 24) % 24;
+              const badge = h.rec === '建議'
+                ? '<span class="px-2 py-0.5 rounded text-[10px] font-sans bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">建議</span>'
+                : (h.rec === '避開'
+                  ? '<span class="px-2 py-0.5 rounded text-[10px] font-sans bg-rose-500/20 text-rose-300 border border-rose-500/30">避開</span>'
+                  : (h.rec === '觀察'
+                    ? '<span class="px-2 py-0.5 rounded text-[10px] font-sans bg-amber-500/20 text-amber-300 border border-amber-500/30">觀察</span>'
+                    : '<span class="text-slate-600 font-sans">—</span>'));
+              const rowDim = h.baskets === 0 ? 'opacity-40' : 'hover:bg-slate-800/35';
+              return `
+                <tr class="${rowDim}">
+                  <td class="py-1.5 px-2 text-slate-200">${fmtHr(h.hour)}–${fmtHr(h.hour + 1)}</td>
+                  <td class="py-1.5 px-2 text-cyan-300">${fmtHr(hktHr)}–${fmtHr(hktHr + 1)}</td>
+                  <td class="py-1.5 px-2 text-right">${h.baskets}</td>
+                  <td class="py-1.5 px-2 text-right">${h.baskets > 0 ? h.winRate.toFixed(1) + '%' : '-'}</td>
+                  <td class="py-1.5 px-2 text-right font-semibold ${h.netPnL > 0 ? 'text-emerald-400' : (h.netPnL < 0 ? 'text-rose-400' : 'text-slate-500')}">${h.baskets > 0 ? fmtMoney(h.netPnL, true) : '-'}</td>
+                  <td class="py-1.5 px-2 text-right">${h.baskets > 0 ? fmtMoney(h.ev, true) : '-'}</td>
+                  <td class="py-1.5 px-2 text-right">${h.baskets > 0 ? fmtHours(h.avgHold) : '-'}</td>
+                  <td class="py-1.5 px-2 text-right">${h.baskets > 0 ? h.maxLayer : '-'}</td>
+                  <td class="py-1.5 px-2 text-right ${h.slHits > 0 ? 'text-rose-400 font-bold' : 'text-slate-500'}">${h.slHits}</td>
+                  <td class="py-1.5 px-2 text-center">${badge}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        `;
+      }
+
+      // ------------------------------------------------------------------
+      // TAB 4 RENDERER: MULTI-EA HISTORY LIBRARY & COMPARISON CHARTS
+      // ------------------------------------------------------------------
+      function saveLibraryLocal() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.library));
+        } catch (e) {
+          console.error('LocalStorage write failed:', e);
+        }
+        document.getElementById('lib-count-badge').textContent = state.library.length;
+      }
+
+      async function initLibrary() {
+        // 1. Load from localStorage
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) state.library = parsed;
+          }
+        } catch (_) {}
+
+        // 2. Auto-fetch ./ea_library.json from GitHub Pages repo if present
+        try {
+          const resp = await fetch('./ea_library.json', { cache: 'no-store' });
+          if (resp.ok) {
+            const remoteData = await resp.json();
+            if (Array.isArray(remoteData)) {
+              const existingIds = new Set(state.library.map(x => x.id));
+              let added = 0;
+              for (const item of remoteData) {
+                if (item && item.id && !existingIds.has(item.id)) {
+                  state.library.push(item);
+                  added++;
+                }
+              }
+              if (added > 0) {
+                saveLibraryLocal();
+                showToast(`已從 GitHub ea_library.json 同步 ${added} 筆 EA 紀錄`, 'success');
+              }
+            }
+          }
+        } catch (_) {
+          // Silent ignore when running locally or before ea_library.json is committed
+        }
+
+        // Seed 2 realistic reference benchmarks if library is completely empty so user can see Tab 4 comparison immediately
+        if (state.library.length === 0) {
+          state.library = [
+            {
+              id: 'seed_kmg_v102_18m',
+              savedAt: '2026-12-08',
+              eaName: 'Kinetix_Master_Grid_v1.02 (H4 EMA100)',
+              platform: 'MT5',
+              dataset: 'Stitched (18M)',
+              symbol: 'XAUUSD.sc',
+              period: '2025.06–2026.12',
+              baskets: 422,
+              winRate: 99.05,
+              netProfit: 19.89,
+              ev: 0.0471,
+              basketPF: 4.62,
+              sqn: 1.87,
+              maxEqDD: 5.67,
+              recoveryFactor: 3.51,
+              fullSlRecMarket: 94.8,
+              avgHoldSingle: 2.57,
+              avgHoldBatch: 13.02
+            },
+            {
+              id: 'seed_kmg_v101_18m',
+              savedAt: '2026-12-07',
+              eaName: 'Kinetix_Master_Grid_v1.01 (無濾網舊版)',
+              platform: 'MT5',
+              dataset: 'Stitched (18M)',
+              symbol: 'XAUUSD.sc',
+              period: '2025.06–2026.12',
+              baskets: 598,
+              winRate: 99.16,
+              netProfit: 15.27,
+              ev: 0.0255,
+              basketPF: 1.65,
+              sqn: 0.94,
+              maxEqDD: 14.08,
+              recoveryFactor: 1.08,
+              fullSlRecMarket: 123.4,
+              avgHoldSingle: 2.38,
+              avgHoldBatch: 16.40
+            }
+          ];
+          state.selectedLibIds.add('seed_kmg_v102_18m');
+          state.selectedLibIds.add('seed_kmg_v101_18m');
+          saveLibraryLocal();
+        } else {
+          state.library.slice(0, 3).forEach(r => state.selectedLibIds.add(r.id));
+          document.getElementById('lib-count-badge').textContent = state.library.length;
+        }
+      }
+
+      function saveCurrentToLibrary() {
+        const { activeMetrics: m } = getActiveDatasetAndMetrics();
+        if (!m) return;
+
+        const scopeLabelMap = { is: 'IS', oos: 'OOS', stitched: 'Stitched', compare: 'Stitched' };
+        const record = {
+          id: `ea_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+          savedAt: new Date().toISOString().slice(0, 10),
+          eaName: m.meta.eaName,
+          platform: m.meta.platform,
+          dataset: scopeLabelMap[state.activeScope] || 'Report',
+          symbol: m.meta.symbol,
+          period: m.meta.period,
+          baskets: m.totalBaskets,
+          winRate: Number(m.winRate.toFixed(2)),
+          netProfit: Number(m.netProfit.toFixed(2)),
+          ev: Number(m.ev.toFixed(4)),
+          basketPF: Number.isFinite(m.basketPF) ? Number(m.basketPF.toFixed(2)) : 99.99,
+          sqn: Number(m.sqn.toFixed(2)),
+          maxEqDD: Number(m.maxEqDD.toFixed(2)),
+          recoveryFactor: Number(m.recoveryFactor.toFixed(2)),
+          fullSlRecMarket: m.fullSlRecMarket ? Number(m.fullSlRecMarket.toFixed(1)) : 0,
+          avgHoldSingle: Number(m.singleStats.avgHold.toFixed(2)),
+          avgHoldBatch: Number(m.batchStats.avgHold.toFixed(2))
+        };
+
+        state.library.unshift(record);
+        state.selectedLibIds.add(record.id);
+        saveLibraryLocal();
+        showToast(`已儲存「${record.eaName}」[${record.platform}] 至歷史紀錄庫`, 'success');
+        if (state.activeTab === 'tab-library') renderTabLibrary();
+      }
+
+      function renderTabLibrary() {
+        const q = (document.getElementById('lib-search').value || '').trim().toLowerCase();
+        const pfFilter = document.getElementById('lib-filter-platform').value;
+
+        const visible = state.library.filter(item => {
+          const matchQ = !q || item.eaName.toLowerCase().includes(q) || item.symbol.toLowerCase().includes(q) || item.period.toLowerCase().includes(q);
+          const matchP = pfFilter === 'ALL' || (item.platform || '').includes(pfFilter);
+          return matchQ && matchP;
+        });
+
+        const tableEl = document.getElementById('table-library');
+        if (visible.length === 0) {
+          tableEl.innerHTML = `<tr><td class="py-8 text-center text-slate-500">紀錄庫暫無符合條件嘅 EA 紀錄</td></tr>`;
+        } else {
+          tableEl.innerHTML = `
+            <thead>
+              <tr class="border-b border-slate-700 text-slate-400">
+                <th class="py-2 px-2 text-center w-8">對比</th>
+                <th class="py-2 px-2">EA 名稱</th>
+                <th class="py-2 px-2 text-center">平台 (Platform)</th>
+                <th class="py-2 px-2">數據集</th>
+                <th class="py-2 px-2">品種 / 區間</th>
+                <th class="py-2 px-2 text-right">Baskets</th>
+                <th class="py-2 px-2 text-right">勝率</th>
+                <th class="py-2 px-2 text-right">淨利 ($)</th>
+                <th class="py-2 px-2 text-right">EV ($)</th>
+                <th class="py-2 px-2 text-right">Basket PF</th>
+                <th class="py-2 px-2 text-right">SQN</th>
+                <th class="py-2 px-2 text-right">Max DD</th>
+                <th class="py-2 px-2 text-right">RF</th>
+                <th class="py-2 px-2 text-right">滿額SL回本(日)</th>
+                <th class="py-2 px-2 text-right">均持倉(單/組)</th>
+                <th class="py-2 px-2 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70 num">
+              ${visible.map(item => `
+                <tr class="hover:bg-slate-800/35 ${state.selectedLibIds.has(item.id) ? 'bg-cyan-950/20' : ''}">
+                  <td class="py-2 px-2 text-center">
+                    <input type="checkbox" class="lib-chk w-4 h-4 accent-cyan-400 cursor-pointer" data-id="${escapeHtml(item.id)}" ${state.selectedLibIds.has(item.id) ? 'checked' : ''} />
+                  </td>
+                  <td class="py-2 px-2 font-sans font-semibold text-white max-w-[200px] truncate" title="${escapeHtml(item.eaName)}">${escapeHtml(item.eaName)}</td>
+                  <td class="py-2 px-2 text-center">${platformBadgeHtml(item.platform)}</td>
+                  <td class="py-2 px-2 font-sans text-slate-300">${escapeHtml(item.dataset)}</td>
+                  <td class="py-2 px-2 text-slate-400"><span class="text-cyan-300">${escapeHtml(item.symbol)}</span><br/><span class="text-[10px]">${escapeHtml(item.period)}</span></td>
+                  <td class="py-2 px-2 text-right">${item.baskets}</td>
+                  <td class="py-2 px-2 text-right">${Number(item.winRate).toFixed(1)}%</td>
+                  <td class="py-2 px-2 text-right font-semibold ${item.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtMoney(item.netProfit, true)}</td>
+                  <td class="py-2 px-2 text-right">${fmtMoney(item.ev, true)}</td>
+                  <td class="py-2 px-2 text-right font-semibold text-white">${item.basketPF >= 99 ? '∞' : Number(item.basketPF).toFixed(2)}</td>
+                  <td class="py-2 px-2 text-right">${Number(item.sqn).toFixed(2)}</td>
+                  <td class="py-2 px-2 text-right text-amber-300">${fmtMoney(item.maxEqDD)}</td>
+                  <td class="py-2 px-2 text-right text-cyan-300">${Number(item.recoveryFactor).toFixed(2)}</td>
+                  <td class="py-2 px-2 text-right">${item.fullSlRecMarket > 0 ? item.fullSlRecMarket.toFixed(1) : 'N/A'}</td>
+                  <td class="py-2 px-2 text-right text-slate-300">${Number(item.avgHoldSingle).toFixed(1)}h / ${Number(item.avgHoldBatch).toFixed(1)}h</td>
+                  <td class="py-2 px-2 text-center">
+                    <button type="button" class="lib-del font-sans text-[11px] px-2 py-1 rounded bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-200 cursor-pointer" data-id="${escapeHtml(item.id)}">刪除</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          `;
+
+          // Bind row checkboxes & delete buttons
+          tableEl.querySelectorAll('.lib-chk').forEach(chk => {
+            chk.addEventListener('change', (e) => {
+              const id = e.target.dataset.id;
+              if (e.target.checked) state.selectedLibIds.add(id);
+              else state.selectedLibIds.delete(id);
+              renderLibraryComparisonCharts();
+            });
+          });
+          tableEl.querySelectorAll('.lib-del').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+              const id = e.target.dataset.id;
+              state.library = state.library.filter(x => x.id !== id);
+              state.selectedLibIds.delete(id);
+              saveLibraryLocal();
+              renderTabLibrary();
+              showToast('已刪除該筆 EA 紀錄', 'info');
+            });
+          });
+        }
+
+        renderLibraryComparisonCharts();
+      }
+
+      function renderLibraryComparisonCharts() {
+        const selected = state.library.filter(x => state.selectedLibIds.has(x.id));
+        const hintEl = document.getElementById('compare-hint');
+
+        destroyChart('eaBar');
+        destroyChart('eaRadar');
+
+        if (selected.length < 2) {
+          hintEl.textContent = `目前已勾選 ${selected.length} 隻 EA；請勾選最少 2 隻 EA 啟動並排比較圖表`;
+          hintEl.className = 'text-xs text-amber-300';
+          return;
+        }
+
+        hintEl.textContent = `正在比較 ${selected.length} 隻 EA（可隨時切換指標檢視）`;
+        hintEl.className = 'text-xs text-emerald-400';
+
+        const metricKey = document.getElementById('ctrl-compare-metric').value;
+        const metricLabel = document.getElementById('ctrl-compare-metric').selectedOptions[0].textContent;
+        const palette = ['#22d3ee', '#10b981', '#f59e0b', '#a855f7', '#f43f5e', '#3b82f6'];
+
+        // 1. Bar Comparison Chart
+        const barCtx = document.getElementById('chart-ea-bar').getContext('2d');
+        state.charts.eaBar = new Chart(barCtx, {
+          type: 'bar',
+          data: {
+            labels: selected.map(s => `${s.eaName.slice(0, 22)} [${s.platform}]`),
+            datasets: [{
+              label: metricLabel,
+              data: selected.map(s => {
+                const v = Number(s[metricKey]) || 0;
+                return metricKey === 'basketPF' ? Math.min(v, 10) : v;
+              }),
+              backgroundColor: selected.map((_, idx) => palette[idx % palette.length]),
+              borderRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { ticks: { color: '#cbd5e1', font: { size: 10 } }, grid: { display: false } },
+              y: { ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: 'rgba(51,65,85,0.25)' } }
+            }
+          }
+        });
+
+        // 2. Normalized Radar Chart (0..100 across 5 Quant Dimensions)
+        const maxNet = Math.max(1, ...selected.map(s => Math.max(0, s.netProfit)));
+        const maxPF = Math.max(2, ...selected.map(s => Math.min(s.basketPF, 8)));
+        const maxDD = Math.max(1, ...selected.map(s => s.maxEqDD));
+        const maxRec = Math.max(30, ...selected.map(s => s.fullSlRecMarket || 120));
+
+        const radarCtx = document.getElementById('chart-ea-radar').getContext('2d');
+        state.charts.eaRadar = new Chart(radarCtx, {
+          type: 'radar',
+          data: {
+            labels: ['Profitability (淨利)', 'Edge (PF)', 'Safety (低回撤)', 'Recovery Speed (快回本)', 'Consistency (勝率)'],
+            datasets: selected.map((s, idx) => {
+              const col = palette[idx % palette.length];
+              const pScore = Math.max(0, Math.min(100, (s.netProfit / maxNet) * 100));
+              const pfScore = Math.max(0, Math.min(100, (Math.min(s.basketPF, 8) / maxPF) * 100));
+              const ddScore = Math.max(10, Math.min(100, (1 - (s.maxEqDD / (maxDD * 1.15))) * 100));
+              const recVal = s.fullSlRecMarket > 0 ? s.fullSlRecMarket : maxRec;
+              const recScore = Math.max(10, Math.min(100, (1 - (recVal / (maxRec * 1.15))) * 100));
+              const wrScore = Math.max(0, Math.min(100, s.winRate));
+              return {
+                label: `${s.eaName.slice(0, 18)} [${s.platform}]`,
+                data: [pScore, pfScore, ddScore, recScore, wrScore].map(v => Number(v.toFixed(1))),
+                borderColor: col,
+                backgroundColor: col + '26',
+                borderWidth: 2,
+                pointRadius: 3
+              };
+            })
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              r: {
+                min: 0,
+                max: 100,
+                angleLines: { color: 'rgba(51,65,85,0.4)' },
+                grid: { color: 'rgba(51,65,85,0.35)' },
+                pointLabels: { color: '#cbd5e1', font: { size: 10 } },
+                ticks: { display: false }
+              }
+            },
+            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 10 } } } }
+          }
+        });
+      }
+
+      // ------------------------------------------------------------------
+      // TAB 5 RENDERER: 1:1 CAPITAL ALLOCATION & SL RECOVERY (96 TIERS)
+      // ------------------------------------------------------------------
+      function syncCapitalInputsFromActive() {
+        const { activeMetrics: m } = getActiveDatasetAndMetrics();
+        if (!m) {
+          showToast('請先載入回測報告先可以同步參數', 'warn');
+          return;
+        }
+        document.getElementById('cap-base-lot').value = m.baseLot.toFixed(2);
+        document.getElementById('cap-max-basket-lot').value = m.maxBasketLots.toFixed(2);
+        document.getElementById('cap-base-monthly').value = m.avgMonthlyNet.toFixed(2);
+        document.getElementById('cap-base-dd').value = m.maxEqDD.toFixed(2);
+        document.getElementById('cap-base-sl').value = m.effFullSL.toFixed(2);
+        document.getElementById('cap-daily-active').value = Math.max(0, m.avgDailyActive).toFixed(4);
+        document.getElementById('cap-daily-market').value = Math.max(0, m.avgDailyMarket).toFixed(4);
+        renderCapitalTable();
+        showToast('已從目前回測報告同步 1:1 試算基準參數', 'success');
+      }
+
+      function computeCapitalTiers() {
+        const capPer001 = Math.max(100, parseFloat(document.getElementById('cap-per-lot').value) || 1000);
+        const baseLot = Math.max(0.01, parseFloat(document.getElementById('cap-base-lot').value) || 0.01);
+        const maxBasketLot = Math.max(baseLot, parseFloat(document.getElementById('cap-max-basket-lot').value) || 0.10);
+        const baseMonthly = parseFloat(document.getElementById('cap-base-monthly').value) || 0;
+        const baseDD = Math.max(0, parseFloat(document.getElementById('cap-base-dd').value) || 0);
+        const baseSL = Math.max(0, parseFloat(document.getElementById('cap-base-sl').value) || 0);
+        const dailyAct = parseFloat(document.getElementById('cap-daily-active').value) || 0;
+        const dailyMkt = parseFloat(document.getElementById('cap-daily-market').value) || 0;
+
+        const tiers = [];
+        for (let capital = 5000; capital <= 100000; capital += 1000) {
+          // 1:1 rule: Initial Lot = floor(capital / capPer001) * 0.01
+          const initLot = Math.max(0.01, Math.floor(capital / capPer001) * 0.01);
+          const scale = initLot / baseLot;
+          const scaledMaxBasketLot = maxBasketLot * scale;
+          const monthlyNet = baseMonthly * scale;
+          const monthlyPct = (monthlyNet / capital) * 100;
+          const ddUsd = baseDD * scale;
+          const ddPct = (ddUsd / capital) * 100;
+          const slUsd = baseSL * scale;
+          const slPct = (slUsd / capital) * 100;
+
+          // Recovery days are invariant to linear lot scaling, compute accurately
+          const recActive = (dailyAct > 0 && baseSL > 0) ? (baseSL / dailyAct) : null;
+          const recMarket = (dailyMkt > 0 && baseSL > 0) ? (baseSL / dailyMkt) : null;
+
+          let rating = 'Conservative';
+          if (ddPct > 15 || slPct > 12) rating = 'Aggressive';
+          else if (ddPct > 6 || slPct > 5) rating = 'Balanced';
+
+          tiers.push({
+            capital,
+            initLot,
+            scaledMaxBasketLot,
+            monthlyNet,
+            monthlyPct,
+            ddUsd,
+            ddPct,
+            slUsd,
+            slPct,
+            recActive,
+            recMarket,
+            rating
+          });
+        }
+        return tiers;
+      }
+
+      function renderCapitalTable() {
+        const tiers = computeCapitalTiers();
+        const hlVal = parseInt(document.getElementById('cap-highlight-val').value, 10) || 10000;
+
+        document.getElementById('table-capital').innerHTML = `
+          <thead class="sticky top-0 bg-[#111827] z-10">
+            <tr class="border-b border-slate-700 text-slate-400">
+              <th class="py-2.5 px-3">本金規模 (Capital $)</th>
+              <th class="py-2.5 px-3 text-right">起始手數 (Init Lot)</th>
+              <th class="py-2.5 px-3 text-right">滿倉總手數</th>
+              <th class="py-2.5 px-3 text-right">預期月收益 ($)</th>
+              <th class="py-2.5 px-3 text-right">預期月回報 (%)</th>
+              <th class="py-2.5 px-3 text-right">最大歷史回撤 ($ / %)</th>
+              <th class="py-2.5 px-3 text-right">單次滿額止損 ($ / %)</th>
+              <th class="py-2.5 px-3 text-right">止損回本 (活躍 / 市場)</th>
+              <th class="py-2.5 px-3 text-center">風控評級</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/60 num">
+            ${tiers.map(t => {
+              const isHL = t.capital === hlVal;
+              const badge = t.rating === 'Conservative'
+                ? '<span class="px-2 py-0.5 rounded text-[10px] font-sans bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Conservative</span>'
+                : (t.rating === 'Balanced'
+                  ? '<span class="px-2 py-0.5 rounded text-[10px] font-sans bg-amber-500/20 text-amber-300 border border-amber-500/30">Balanced</span>'
+                  : '<span class="px-2 py-0.5 rounded text-[10px] font-sans bg-rose-500/20 text-rose-300 border border-rose-500/30">Aggressive</span>');
+              return `
+                <tr id="cap-row-${t.capital}" class="${isHL ? 'bg-cyan-500/20 ring-1 ring-inset ring-cyan-400' : 'hover:bg-slate-800/35'}">
+                  <td class="py-2 px-3 font-bold ${isHL ? 'text-cyan-200' : 'text-white'}">$${t.capital.toLocaleString('en-US')}</td>
+                  <td class="py-2 px-3 text-right text-cyan-300">${t.initLot.toFixed(2)}</td>
+                  <td class="py-2 px-3 text-right text-slate-300">${t.scaledMaxBasketLot.toFixed(2)}</td>
+                  <td class="py-2 px-3 text-right font-semibold ${t.monthlyNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtMoney(t.monthlyNet, true)}</td>
+                  <td class="py-2 px-3 text-right ${t.monthlyPct >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${t.monthlyPct.toFixed(2)}%</td>
+                  <td class="py-2 px-3 text-right text-amber-300">${fmtMoney(t.ddUsd)} (${t.ddPct.toFixed(2)}%)</td>
+                  <td class="py-2 px-3 text-right text-rose-300">-${fmtMoney(t.slUsd)} (${t.slPct.toFixed(2)}%)</td>
+                  <td class="py-2 px-3 text-right text-slate-300">${t.recActive ? t.recActive.toFixed(1) + '日' : 'N/A'} / ${t.recMarket ? t.recMarket.toFixed(1) + '日' : 'N/A'}</td>
+                  <td class="py-2 px-3 text-center">${badge}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        `;
+      }
+
+      function scrollToCapitalRow(val) {
+        const row = document.getElementById(`cap-row-${val}`);
+        const container = document.getElementById('cap-table-scroll');
+        if (row && container) {
+          const offsetTop = row.offsetTop - container.offsetTop - 80;
+          container.scrollTo({ top: Math.max(0, offsetTop), behavior: 'smooth' });
+        }
+      }
+
+      function exportCapitalCsv() {
+        const tiers = computeCapitalTiers();
+        const header = [
+          'Capital_USD', 'Initial_Lot', 'Max_Basket_Lots', 'Est_Monthly_Net_USD',
+          'Est_Monthly_Return_Pct', 'Max_Hist_DD_USD', 'Max_Hist_DD_Pct',
+          'Single_Full_SL_USD', 'Single_Full_SL_Pct', 'SL_Recovery_Active_Days',
+          'SL_Recovery_Market_Days', 'Risk_Rating'
+        ];
+        const lines = [header.join(',')];
+        for (const t of tiers) {
+          lines.push([
+            t.capital,
+            t.initLot.toFixed(2),
+            t.scaledMaxBasketLot.toFixed(2),
+            t.monthlyNet.toFixed(2),
+            t.monthlyPct.toFixed(2),
+            t.ddUsd.toFixed(2),
+            t.ddPct.toFixed(2),
+            (-t.slUsd).toFixed(2),
+            t.slPct.toFixed(2),
+            t.recActive ? t.recActive.toFixed(1) : 'N/A',
+            t.recMarket ? t.recMarket.toFixed(1) : 'N/A',
+            t.rating
+          ].join(','));
+        }
+        downloadTextFile(lines.join('\n'), 'Kinetix_1to1_Capital_Allocation.csv', 'text/csv;charset=utf-8');
+        showToast('已匯出 96 級距 1:1 本金配置 CSV 試算表', 'success');
+      }
+
+      // ------------------------------------------------------------------
+      // 10. MARKDOWN REPORT GENERATOR & DOWNLOAD UTILITIES
+      // ------------------------------------------------------------------
+      function downloadTextFile(content, filename, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function generateMarkdownReport() {
+        const { isMetrics, oosMetrics, activeMetrics: m } = getActiveDatasetAndMetrics();
+        if (!m) return '';
+        const flags = evaluateRedFlags(m, isMetrics, oosMetrics);
+        const off = state.hktOffset;
+        const fmtHr = (h) => `${String((h + 24) % 24).padStart(2, '0')}:00`;
+
+        const lines = [
+          `# Kinetix Quant EA Audit Report`,
+          ``,
+          `- **EA Name:** ${m.meta.eaName}`,
+          `- **Platform:** ${m.meta.platform}`,
+          `- **Symbol:** ${m.meta.symbol}`,
+          `- **Period:** ${m.meta.period}`,
+          `- **Quality:** ${m.meta.quality}`,
+          `- **Settings:** Exclude EOT = \`${state.excludeEOT}\` | Extra Friction = \`$${state.frictionPerLot.toFixed(2)}/lot\``,
+          ``,
+          `## 1. Core Expectancy & Risk Summary (Basket Level)`,
+          `| Metric | Value |`,
+          `| :--- | :---: |`,
+          `| Platform | **${m.meta.platform}** |`,
+          `| Total Baskets / Trades | ${m.totalBaskets} Baskets (${m.totalTrades} Trades) |`,
+          `| Total Net Profit | **${fmtMoney(m.netProfit, true)}** |`,
+          `| Basket Win Rate (Breakeven WR) | ${m.winRate.toFixed(2)}% (${m.breakevenWR.toFixed(2)}%) |`,
+          `| Avg Win / Avg Loss | ${fmtMoney(m.avgWin)} / ${fmtMoney(m.avgLoss)} |`,
+          `| Mathematical Expectancy (EV) | **${fmtMoney(m.ev, true)}** (${m.evGrade}) |`,
+          `| Basket Profit Factor (Native PF) | **${fmtPF(m.basketPF)}** (${m.meta.nativePF > 0 ? m.meta.nativePF.toFixed(2) : 'N/A'}) |`,
+          `| SQN | ${m.sqn.toFixed(2)} (${m.sqnRating}) |`,
+          `| Kelly Criterion (Full / 1/4) | ${m.kellyFull.toFixed(1)}% / ${m.kellyQuarter.toFixed(1)}% |`,
+          `| Max Equity Drawdown | ${fmtMoney(m.maxEqDD)} (${m.maxEqDDPct.toFixed(2)}%) |`,
+          `| Recovery Factor (RF) | ${m.recoveryFactor.toFixed(2)} |`,
+          ``,
+          `## 2. Holding Time & Single vs Basket Order Distribution`,
+          `| Group | Count | Share % | Win Rate % | Net PnL | Avg PnL | Avg Hold | Median Hold | Max Hold |`,
+          `| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |`,
+          ...m.layerGroups.map(g => `| ${g.label} | ${g.count} | ${g.share.toFixed(1)}% | ${g.winRate.toFixed(1)}% | ${fmtMoney(g.netPnL, true)} | ${fmtMoney(g.avgPnL, true)} | ${fmtHours(g.avgHold)} | ${fmtHours(g.medianHold)} | ${fmtHours(g.maxHold)} |`),
+          ``,
+          `- **BUY:** ${m.buyStats.count} Baskets, WR ${m.buyStats.winRate.toFixed(1)}%, Net ${fmtMoney(m.buyStats.netPnL, true)}, PF ${fmtPF(m.buyStats.pf)}`,
+          `- **SELL:** ${m.sellStats.count} Baskets, WR ${m.sellStats.winRate.toFixed(1)}%, Net ${fmtMoney(m.sellStats.netPnL, true)}, PF ${fmtPF(m.sellStats.pf)}`,
+          ``,
+          `## 3. Recommended Trading Session & SL Recovery`,
+          `- **Best 6H Window:** Server ${fmtHr(m.best6h.start)}–${fmtHr(m.best6h.end)} (HKT ${fmtHr(m.best6h.start + off)}–${fmtHr(m.best6h.end + off)}) -> Net ${fmtMoney(m.best6h.netPnL, true)}, ${m.best6h.baskets} Baskets, ${m.best6h.slHits} SL`,
+          `- **Best 8H Window:** Server ${fmtHr(m.best8h.start)}–${fmtHr(m.best8h.end)} (HKT ${fmtHr(m.best8h.start + off)}–${fmtHr(m.best8h.end + off)}) -> Net ${fmtMoney(m.best8h.netPnL, true)}, ${m.best8h.baskets} Baskets, ${m.best8h.slHits} SL`,
+          `- **Active / Market Trading Days:** ${m.activeDays} / ${m.marketDays} days`,
+          `- **Avg Daily Net Profit:** ${fmtMoney(m.avgDailyActive, true)} (Active) | ${fmtMoney(m.avgDailyMarket, true)} (Market)`,
+          `- **Full SL (-${fmtMoney(m.effFullSL)}) Recovery Days:** ${m.fullSlRecActive ? m.fullSlRecActive.toFixed(1) : 'N/A'} Active Days / ${m.fullSlRecMarket ? m.fullSlRecMarket.toFixed(1) : 'N/A'} Market Days`,
+          ``,
+          `## 4. Quant Red-Flag Diagnostics`,
+          ...flags.map(f => `- **[${f.level.toUpperCase()}] ${f.title}:** ${f.detail}`)
+        ];
+        return lines.join('\n');
+      }
+
+      // ------------------------------------------------------------------
+      // 11. FILE UPLOAD & DROPZONE HANDLERS
+      // ------------------------------------------------------------------
+      function updateDropzoneUI(slot, data) {
+        const badgeEl = document.getElementById(`badge-${slot}-platform`);
+        const statusEl = document.getElementById(`status-${slot}`);
+        const clearBtn = document.getElementById(`clear-${slot}`);
+
+        if (!data) {
+          badgeEl.classList.add('hidden');
+          clearBtn.classList.add('hidden');
+          statusEl.textContent = slot === 'is'
+            ? '拖放 MT5 / MT4 `.html` 報告到此，或點擊揀檔'
+            : '拖放 MT5 / MT4 `.html` 報告到此（可留空或與 IS 自動拼接）';
+          return;
+        }
+
+        badgeEl.classList.remove('hidden');
+        badgeEl.textContent = `平台: ${data.meta.platform}`;
+        badgeEl.className = data.meta.platform === 'MT5'
+          ? 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+          : 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40';
+
+        statusEl.textContent = `${data.meta.eaName} · ${data.meta.symbol} · ${data.baskets.length} Baskets (${data.meta.filename})`;
+        clearBtn.classList.remove('hidden');
+      }
+
+      async function handleReportFile(slot, file) {
+        if (!file) return;
+        try {
+          const buf = await file.arrayBuffer();
+          const htmlText = decodeReportBuffer(buf);
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(htmlText, 'text/html');
+          const platform = detectPlatform(doc, htmlText);
+          const parsed = platform === 'MT5' ? parseMT5(doc, file.name) : parseMT4(doc, file.name);
+
+          if (!parsed.baskets || parsed.baskets.length === 0) {
+            showToast(`無法喺「${file.name}」內找到有效交易紀錄（識別為 ${platform}）`, 'error');
+            return;
+          }
+
+          const seg = slot === 'is' ? 'IS' : 'OOS';
+          parsed.baskets.forEach(b => { b.segment = seg; });
+          parsed.defaultSegment = seg;
+
+          if (slot === 'is') state.isData = parsed;
+          else state.oosData = parsed;
+
+          updateDropzoneUI(slot, parsed);
+
+          // Automatically choose optimal scope
+          if (state.isData && state.oosData) state.activeScope = 'stitched';
+          else if (state.isData) state.activeScope = 'is';
+          else if (state.oosData) state.activeScope = 'oos';
+
+          // Auto-update simulated SL if worst real loss > 0.5
+          const { activeMetrics } = getActiveDatasetAndMetrics();
+          if (activeMetrics && activeMetrics.worstLoss < -0.5) {
+            state.simFullSL = Number(Math.abs(activeMetrics.worstLoss).toFixed(2));
+            document.getElementById('input-sim-full-sl').value = state.simFullSL.toFixed(2);
+          }
+
+          renderAll();
+          syncCapitalInputsFromActive();
+          showToast(`成功載入 ${seg} 報告 [${platform}]：${parsed.meta.eaName}（${parsed.baskets.length} Baskets）`, 'success');
+        } catch (err) {
+          console.error('Report parse error:', err);
+          showToast(`解析報告失敗：${err.message || '未知格式錯誤'}`, 'error');
+        }
+      }
+
+      function setupDropzone(slot) {
+        const zone = document.getElementById(`drop-${slot}`);
+        const input = document.getElementById(`file-${slot}`);
+        const clearBtn = document.getElementById(`clear-${slot}`);
+
+        zone.addEventListener('click', (e) => {
+          if (e.target === clearBtn) return;
+          input.click();
+        });
+
+        input.addEventListener('change', (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (f) handleReportFile(slot, f);
+          input.value = '';
+        });
+
+        ['dragenter', 'dragover'].forEach(evt => {
+          zone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            zone.classList.add('drop-active');
+          });
+        });
+
+        ['dragleave', 'drop'].forEach(evt => {
+          zone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            zone.classList.remove('drop-active');
+          });
+        });
+
+        zone.addEventListener('drop', (e) => {
+          const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (f) handleReportFile(slot, f);
+        });
+
+        clearBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (slot === 'is') state.isData = null;
+          else state.oosData = null;
+          updateDropzoneUI(slot, null);
+          if (state.isData) state.activeScope = 'is';
+          else if (state.oosData) state.activeScope = 'oos';
+          renderAll();
+          showToast(`已清除 ${slot.toUpperCase()} 報告`, 'info');
+        });
+      }
+
+      // ------------------------------------------------------------------
+      // 12. EVENT BINDINGS & INITIALIZATION
+      // ------------------------------------------------------------------
+      function bindEvents() {
+        setupDropzone('is');
+        setupDropzone('oos');
+
+        // Navigation Tabs
+        document.querySelectorAll('.nav-tab').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.activeTab = btn.dataset.tab;
+            document.querySelectorAll('.nav-tab').forEach(b => {
+              const active = b.dataset.tab === state.activeTab;
+              b.classList.toggle('tab-btn-active', active);
+              b.classList.toggle('bg-[#111827]', !active);
+              b.classList.toggle('text-slate-300', !active);
+              b.classList.toggle('border-slate-800', !active);
+            });
+            renderAll();
+          });
+        });
+
+        // Scope Switcher
+        document.querySelectorAll('.scope-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (btn.disabled) return;
+            state.activeScope = btn.dataset.scope;
+            renderAll();
+          });
+        });
+
+        // Demo Data Loader
+        document.getElementById('btn-load-demo').addEventListener('click', () => {
+          const demo = generateDemoDatasets();
+          state.isData = demo.isData;
+          state.oosData = demo.oosData;
+          state.activeScope = 'stitched';
+          updateDropzoneUI('is', state.isData);
+          updateDropzoneUI('oos', state.oosData);
+          renderAll();
+          syncCapitalInputsFromActive();
+          showToast('已載入 Kinetix_Master_Grid_v1.02 18 個月示範數據 (MT5)', 'success');
+        });
+
+        // Save to Library
+        document.getElementById('btn-save-lib').addEventListener('click', saveCurrentToLibrary);
+
+        // Markdown Export Modal
+        const mdModal = document.getElementById('md-modal');
+        const mdOutput = document.getElementById('md-output');
+
+        document.getElementById('btn-export-md').addEventListener('click', () => {
+          mdOutput.value = generateMarkdownReport();
+          mdModal.classList.remove('hidden');
+          mdModal.classList.add('flex');
+        });
+
+        document.getElementById('btn-md-close').addEventListener('click', () => {
+          mdModal.classList.add('hidden');
+          mdModal.classList.remove('flex');
+        });
+
+        mdModal.addEventListener('click', (e) => {
+          if (e.target === mdModal) {
+            mdModal.classList.add('hidden');
+            mdModal.classList.remove('flex');
+          }
+        });
+
+        document.getElementById('btn-md-copy').addEventListener('click', () => {
+          mdOutput.focus();
+          mdOutput.select();
+          try {
+            document.execCommand('copy');
+            showToast('已複製 Markdown 報告到剪貼簿', 'success');
+          } catch (_) {
+            showToast('複製失敗，請手動全選複製', 'warn');
+          }
+        });
+
+        document.getElementById('btn-md-download').addEventListener('click', () => {
+          const { activeMetrics } = getActiveDatasetAndMetrics();
+          const base = activeMetrics ? activeMetrics.meta.eaName.replace(/[^a-zA-Z0-9_\-.]/g, '_') : 'EA_Audit';
+          downloadTextFile(mdOutput.value, `${base}_Quant_Audit.md`, 'text/markdown;charset=utf-8');
+          showToast('已下載 Markdown 報告', 'success');
+        });
+
+        // Global Controls
+        document.getElementById('ctrl-exclude-eot').addEventListener('change', (e) => {
+          state.excludeEOT = e.target.checked;
+          renderAll();
+        });
+
+        const acctSel = document.getElementById('ctrl-acct-type');
+        const fricInp = document.getElementById('ctrl-friction');
+
+        acctSel.addEventListener('change', () => {
+          if (acctSel.value === 'none') fricInp.value = '0.00';
+          else if (acctSel.value === 'sc') fricInp.value = '0.06';
+          else if (acctSel.value === 'std') fricInp.value = '6.00';
+          state.frictionPerLot = Math.max(0, parseFloat(fricInp.value) || 0);
+          renderAll();
+        });
+
+        fricInp.addEventListener('input', () => {
+          acctSel.value = 'custom';
+          state.frictionPerLot = Math.max(0, parseFloat(fricInp.value) || 0);
+          renderAll();
+        });
+
+        document.getElementById('ctrl-tz-offset').addEventListener('change', (e) => {
+          state.hktOffset = parseInt(e.target.value, 10) || 0;
+          renderAll();
+        });
+
+        document.getElementById('input-sim-full-sl').addEventListener('input', (e) => {
+          state.simFullSL = Math.max(0.01, parseFloat(e.target.value) || 5.0);
+          renderAll();
+        });
+
+        // Tab 4 Library Controls
+        document.getElementById('lib-search').addEventListener('input', renderTabLibrary);
+        document.getElementById('lib-filter-platform').addEventListener('change', renderTabLibrary);
+        document.getElementById('ctrl-compare-metric').addEventListener('change', renderLibraryComparisonCharts);
+
+        document.getElementById('btn-lib-export').addEventListener('click', () => {
+          downloadTextFile(JSON.stringify(state.library, null, 2), 'ea_library.json', 'application/json;charset=utf-8');
+          showToast('已匯出 ea_library.json，放入 GitHub Repo 根目錄即可跨裝置同步', 'success');
+        });
+
+        document.getElementById('file-lib-import').addEventListener('change', async (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          try {
+            const text = await f.text();
+            const arr = JSON.parse(text);
+            if (!Array.isArray(arr)) throw new Error('JSON 必須係陣列格式');
+            const existingIds = new Set(state.library.map(x => x.id));
+            let added = 0;
+            for (const item of arr) {
+              if (item && item.eaName) {
+                const id = item.id || `imp_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
+                if (!existingIds.has(id)) {
+                  state.library.push({ ...item, id });
+                  existingIds.add(id);
+                  added++;
+                }
+              }
+            }
+            saveLibraryLocal();
+            renderTabLibrary();
+            showToast(`成功匯入 ${added} 筆 EA 歷史紀錄`, 'success');
+          } catch (err) {
+            showToast(`匯入 JSON 失敗：${err.message}`, 'error');
+          }
+          e.target.value = '';
+        });
+
+        const clearLibBtn = document.getElementById('btn-lib-clear');
+        clearLibBtn.addEventListener('click', () => {
+          if (!state.clearLibConfirmArmed) {
+            state.clearLibConfirmArmed = true;
+            clearLibBtn.textContent = '再按一次確認清空';
+            clearLibBtn.classList.add('bg-rose-700', 'text-white');
+            setTimeout(() => {
+              state.clearLibConfirmArmed = false;
+              clearLibBtn.textContent = '清空紀錄庫';
+              clearLibBtn.classList.remove('bg-rose-700', 'text-white');
+            }, 4500);
+          } else {
+            state.clearLibConfirmArmed = false;
+            clearLibBtn.textContent = '清空紀錄庫';
+            clearLibBtn.classList.remove('bg-rose-700', 'text-white');
+            state.library = [];
+            state.selectedLibIds.clear();
+            saveLibraryLocal();
+            renderTabLibrary();
+            showToast('已清空所有 EA 歷史紀錄', 'info');
+          }
+        });
+
+        // Tab 5 Capital Controls
+        document.getElementById('btn-sync-cap').addEventListener('click', syncCapitalInputsFromActive);
+        document.getElementById('btn-export-csv').addEventListener('click', exportCapitalCsv);
+
+        document.querySelectorAll('.cap-input').forEach(inp => {
+          inp.addEventListener('input', renderCapitalTable);
+        });
+
+        const hlInp = document.getElementById('cap-highlight-val');
+        hlInp.addEventListener('input', () => {
+          renderCapitalTable();
+          const v = Math.round((parseInt(hlInp.value, 10) || 10000) / 1000) * 1000;
+          scrollToCapitalRow(v);
+        });
+
+        document.querySelectorAll('.cap-jump').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const v = parseInt(btn.dataset.jump, 10);
+            hlInp.value = v;
+            renderCapitalTable();
+            scrollToCapitalRow(v);
+          });
+        });
+      }
+
+      // Bootstrap Application
+      async function boot() {
+        // Default to raw report ($0.00/lot) so numbers match MT5/MT4 tester 100% until user enables stress test
+        document.getElementById('ctrl-acct-type').value = 'none';
+        document.getElementById('ctrl-friction').value = '0.00';
+        state.frictionPerLot = 0.0;
+
+        bindEvents();
+        await initLibrary();
+        renderAll();
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+      } else {
+        boot();
+      }
+    })();
+  </script>
+</body>
+</html>
